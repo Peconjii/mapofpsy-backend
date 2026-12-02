@@ -70,6 +70,15 @@ Requests go through the usual layers: **controller** (HTTP, validation) → **se
   "nothing found", in PostgreSQL rather than in memory, because the free host restarts the app often. A video
   only counts when its title has the festival's name and "aftermovie"; otherwise the page shows no video
   rather than a wrong one. Without `YOUTUBE_API_KEY` the feature is simply off.
+- **The galaxy's data lives in the database.** `genres.json` fills the placements and the genre cards on the first
+  start; from then on admins change them in the admin panel, with history and undo. A genre that is new in the file
+  gets its artists and card on the next start (`map_seeded_genres` remembers which genres had theirs, so a genre
+  the admins emptied stays empty). Changes to existing genres that come from the file go in a migration that only
+  touches what nobody has edited since (see `V50__galaxy_updates_dec_2026.sql`).
+- **Push notifications** to the Android app go through Firebase Cloud Messaging (HTTP v1) without the Firebase SDK:
+  the service account signs a short token that Google trades for an access token. Phones register at
+  `POST /api/me/push`; a timetable coming out for an event you're going to, or someone joining your crew, sends one.
+  Tokens Google no longer knows are dropped. Without `FIREBASE_CREDENTIALS` push is off.
 - **Artists picked out of free-text line-ups.** Goabase line-ups are whatever the organizer typed: emoji,
   flags, record labels, stage headers, URLs. `LineUpParser` keeps every line as written and adds the artist
   name only when it's confident (tested against real line-ups), so the frontend can link artists to SoundCloud.
@@ -302,6 +311,7 @@ the application log, which is enough for local development.
 |---|---|
 | `ADMIN_USERNAMES` | Comma-separated usernames that are always admins, compared exactly (`admin,psyatlas`) |
 | `GOOGLE_CLIENT_ID` | The OAuth client id from Google Cloud Console; turns "Continue with Google" on (the frontend gets it from the API) |
+| `FIREBASE_CREDENTIALS` | The Firebase service account (its JSON, as it is or in base64); turns push notifications to the Android app on |
 | `APP_ARTISTS_INTERVAL` | How often the artist index reads a batch of 25 line-ups (default `PT3M`; `PT30M` saves free database hours) |
 
 **YouTube aftermovies (optional).** Set `YOUTUBE_API_KEY` to a YouTube Data API v3 key (Google Cloud Console →

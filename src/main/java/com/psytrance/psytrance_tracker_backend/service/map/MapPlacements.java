@@ -57,7 +57,9 @@ public class MapPlacements {
     private final ArtistAliasRepository aliasRepository;
     private final Clock clock;
 
-    public MapPlacements(MapArtistGenreRepository placementRepository,
+    private final org.springframework.jdbc.core.simple.JdbcClient jdbc;
+
+    public MapPlacements(org.springframework.jdbc.core.simple.JdbcClient jdbc, MapArtistGenreRepository placementRepository,
                          AdminChangeRepository changeRepository,
                          ArtistRepository artistRepository,
                          ArtistEventRepository artistEventRepository,
@@ -67,6 +69,7 @@ public class MapPlacements {
                          ArtistCleanup artistCleanup,
                          GalaxyContent galaxyContent,
                          Clock clock, StationDetails stationDetails, ArtistAliasRepository aliasRepository) {
+        this.jdbc = jdbc;
         this.stationDetails = stationDetails;
         this.aliasRepository = aliasRepository;
         this.placementRepository = placementRepository;
@@ -81,13 +84,21 @@ public class MapPlacements {
         this.clock = clock;
     }
 
-    // First start: copy the placements of genres.json into the table; from then on the table is the truth
+    // First start: copy the placements of genres.json into the table; from then on the table is the truth.
+    // A genre that is new in genres.json gets its artists from the file once too, so a new star doesn't start empty.
+    // Which genres had theirs is kept (map_seeded_genres), so a genre the admins emptied stays empty.
     @PostConstruct
-    void load() {
-        if (placementRepository.count() == 0) {
+    public void load() { // public: tests run it again, as a restart would
+        Set<String> seeded = new HashSet<>(jdbc.sql("select genre_id from map_seeded_genres").query(String.class).list());
+        Set<String> withMain = new HashSet<>();
+        for (MapArtistGenre row : placementRepository.findAll()) {
+            if (row.isMain()) withMain.add(row.getArtistName());
+        }
+        {
             List<MapArtistGenre> seed = new ArrayList<>();
-            Set<String> withMain = new HashSet<>();
             for (MapGenres.Genre genre : mapGenres.all()) {
+                if (seeded.contains(genre.id())) continue;
+                jdbc.sql("insert into map_seeded_genres (genre_id) values (:g) on conflict do nothing").param("g", genre.id()).update();
                 for (String artist : new LinkedHashSet<>(genre.artists())) {
                     MapArtistGenre row = new MapArtistGenre(artist, genre.id());
                     row.setMain(withMain.add(artist));

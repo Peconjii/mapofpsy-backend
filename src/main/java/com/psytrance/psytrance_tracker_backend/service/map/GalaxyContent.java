@@ -64,13 +64,14 @@ public class GalaxyContent {
         this.clock = clock;
     }
 
-    // First start: copy the texts and tracks of genres.json into the table; from then on the table is the truth
+    // First start: copy the texts and tracks of genres.json into the table; from then on the table is the truth.
+    // A genre that is new in genres.json gets its row from the file once too; existing rows are the admins'.
     @PostConstruct
-    void load() {
-        if (jdbc.sql("select count(*) from map_genre_content").query(Long.class).single() > 0) {
-            return;
-        }
+    public void load() { // public: tests run it again, as a restart would
+        java.util.Set<String> have = new java.util.HashSet<>(
+                jdbc.sql("select genre_id from map_genre_content").query(String.class).list());
         for (FileGenre genre : readFile()) {
+            if (have.contains(genre.id())) continue;
             Map<String, String> production = genre.production() == null ? Map.of() : genre.production();
             List<Integer> bpm = genre.bpm() == null ? List.of() : genre.bpm();
             List<Track> tracks = genre.tracks() == null ? List.of() : genre.tracks().stream()
