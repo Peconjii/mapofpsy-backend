@@ -78,10 +78,12 @@ public class PushNotifications {
         if (!fcm.isEnabled()) {
             return;
         }
-        for (String token : tokens) {
-            if (fcm.send(token, title, body, path) == FcmClient.Result.TOKEN_GONE) {
-                jdbc.sql("delete from push_device where token = :t").param("t", token).update();
-            }
+        // Phones that uninstalled the app are forgotten in one go
+        List<String> gone = tokens.stream()
+                .filter(token -> fcm.send(token, title, body, path) == FcmClient.Result.TOKEN_GONE)
+                .toList();
+        if (!gone.isEmpty()) {
+            jdbc.sql("delete from push_device where token in (:t)").param("t", gone).update();
         }
     }
 }
