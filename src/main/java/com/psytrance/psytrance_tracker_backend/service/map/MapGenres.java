@@ -81,9 +81,13 @@ public class MapGenres {
     // Merged spellings ("ajja-experience" -> "ajja"), see ArtistCleanup
     private volatile Map<String, String> artistSlugByAlias = Map.of();
 
+    // Each artist's main genre as genres.json has it ("mainGenres"): the star they orbit on a new database
+    private Map<String, String> fileMainGenres = Map.of();
+
     @Autowired
     public MapGenres(JsonMapper jsonMapper) {
         this(read(jsonMapper));
+        this.fileMainGenres = readMainGenres(jsonMapper);
     }
 
     // For tests: a small hand-made map
@@ -209,6 +213,20 @@ public class MapGenres {
         return List.copyOf(new LinkedHashSet<>(found.values()));
     }
 
+    /** The main genre genres.json gives an artist (only used to start a new database; then the table is the truth) */
+    public Optional<String> fileMainGenre(String artist) {
+        return Optional.ofNullable(fileMainGenres.get(artist));
+    }
+
+    private static Map<String, String> readMainGenres(JsonMapper jsonMapper) {
+        try (InputStream in = new ClassPathResource(RESOURCE).getInputStream()) {
+            Map<String, String> main = jsonMapper.readValue(in, MapFile.class).mainGenres();
+            return main == null ? Map.of() : Map.copyOf(main);
+        } catch (IOException e) {
+            throw new UncheckedIOException("Could not read " + RESOURCE, e);
+        }
+    }
+
     private static List<Genre> read(JsonMapper jsonMapper) {
         try (InputStream in = new ClassPathResource(RESOURCE).getInputStream()) {
             return Collections.unmodifiableList(jsonMapper.readValue(in, MapFile.class).genres());
@@ -233,7 +251,7 @@ public class MapGenres {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    record MapFile(List<Genre> genres) {
+    record MapFile(List<Genre> genres, Map<String, String> mainGenres) {
     }
 
     static Set<String> aliasGenreIds() {

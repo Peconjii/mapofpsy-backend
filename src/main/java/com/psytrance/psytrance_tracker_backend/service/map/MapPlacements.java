@@ -101,7 +101,11 @@ public class MapPlacements {
                 jdbc.sql("insert into map_seeded_genres (genre_id) values (:g) on conflict do nothing").param("g", genre.id()).update();
                 for (String artist : new LinkedHashSet<>(genre.artists())) {
                     MapArtistGenre row = new MapArtistGenre(artist, genre.id());
-                    row.setMain(withMain.add(artist));
+                    // genres.json's "mainGenres" says which star they orbit; without it, the first genre that has them
+                    String fileMain = mapGenres.fileMainGenre(artist)
+                            .filter(main -> mapGenres.all().stream().anyMatch(g -> g.id().equals(main) && g.artists().contains(artist)))
+                            .orElse(null);
+                    row.setMain(fileMain == null ? withMain.add(artist) : fileMain.equals(genre.id()) && withMain.add(artist));
                     seed.add(row);
                 }
             }

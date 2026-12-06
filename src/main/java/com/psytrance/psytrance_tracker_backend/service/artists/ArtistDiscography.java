@@ -119,17 +119,37 @@ public class ArtistDiscography {
                 String slug = ArtistNames.slug(name);
                 if (slug.isEmpty()) return;
                 for (FileSet set : list) {
-                    String festival = mapFestivals.name(set.festival()).orElse(null);
-                    if (festival == null) continue;
+                    if (mapFestivals.name(set.festival()).isEmpty()) continue;
                     // The artist may have written this festival already: their own line stays
                     boolean has = jdbc.sql("select name from artist_festivals where artist_slug = ?").param(slug)
                             .query(String.class).list().stream().anyMatch(n -> mapFestivals.idOf(n).filter(set.festival()::equals).isPresent());
                     if (has) continue;
-                    String url = set.video() == null ? null : "https://www.youtube.com/watch?v=" + set.video();
-                    insertSet(slug, festival, yearIn(set.title()), url);
+                    insertFileSet(slug, set);
                 }
             });
             done("appearances.json");
+        }
+        // December 2026: festival sets added to appearances.json since (Egon's Embrace at Psypek, and the sets from the
+        // festivals' own YouTube channels). A set is added when the artist doesn't have that video yet; an artist who
+        // looks after their own page (artist_owners) keeps their list exactly as they made it.
+        if (!seeded("appearances.json 2026-12")) {
+            Map<String, List<FileSet>> sets = read("map/appearances.json", new TypeReference<>() { });
+            sets.forEach((name, list) -> {
+                String slug = ArtistNames.slug(name);
+                if (slug.isEmpty() || jdbc.sql("select count(*) from artist_owners where artist_slug = ?").param(slug)
+                        .query(Integer.class).single() > 0) {
+                    return;
+                }
+                for (FileSet set : list) {
+                    String url = set.video() == null ? null : "https://www.youtube.com/watch?v=" + set.video();
+                    if (url == null || jdbc.sql("select count(*) from artist_festivals where artist_slug = ? and url = ?")
+                            .params(slug, url).query(Integer.class).single() > 0) {
+                        continue;
+                    }
+                    insertFileSet(slug, set);
+                }
+            });
+            done("appearances.json 2026-12");
         }
     }
 
@@ -273,6 +293,12 @@ public class ArtistDiscography {
                           and not exists (select 1 from artist_aliases where alias_slug = :slug)
                         """)
                 .param("slug", slug).param("name", name).update();
+    }
+
+    /** A set from appearances.json, when its festival is on the map */
+    private void insertFileSet(String slug, FileSet set) {
+        mapFestivals.name(set.festival()).ifPresent(festival -> insertSet(slug, festival, yearIn(set.title()),
+                set.video() == null ? null : "https://www.youtube.com/watch?v=" + set.video()));
     }
 
     private void insertSet(String slug, String festival, Integer year, String url) {
