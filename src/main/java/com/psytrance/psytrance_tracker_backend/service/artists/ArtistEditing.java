@@ -171,8 +171,8 @@ public class ArtistEditing {
         String value = switch (change.kind()) {
             case GENRES -> {
                 List<String> genres = change.genres() == null ? List.of() : new ArrayList<>(new LinkedHashSet<>(change.genres()));
-                if (genres.isEmpty() || !genres.stream().allMatch(mapGenres::isGenre)) {
-                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Pick one to four genres of the map");
+                if (genres.isEmpty() || genres.size() > 5 || !genres.stream().allMatch(mapGenres::isGenre)) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Pick one to five genres of the map");
                 }
                 yield String.join(",", genres);
             }

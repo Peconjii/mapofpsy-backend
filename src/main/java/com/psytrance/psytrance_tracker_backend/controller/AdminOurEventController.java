@@ -9,6 +9,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -45,6 +46,15 @@ public class AdminOurEventController {
     @PostMapping("/{id}/keep-instead-of/{goabaseId}")
     public OurEventDto keepInsteadOf(@PathVariable long id, @PathVariable long goabaseId, Authentication authentication) {
         return ourEvents.keepInsteadOf(id, goabaseId, admins.requireEditor(authentication));
+    }
+
+    public record HandOver(@Size(max = 100) String username) {
+    }
+
+    /** {@code PUT /api/admin/our-events/12/owner {"username": "primal.instinct"}}: that account can change it now */
+    @PutMapping("/{id}/owner")
+    public OurEventDto handOver(@PathVariable long id, @RequestBody HandOver body, Authentication authentication) {
+        return ourEvents.handOver(id, body.username(), admins.requireAdmin(authentication));
     }
 
     public record Rejection(@Size(max = 500) String reason) {

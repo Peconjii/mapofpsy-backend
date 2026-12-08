@@ -180,6 +180,24 @@ public class OurEvents {
                 blankToNull(request.ticketUrl()), blankToNull(request.imageUrl()), genres(request.genres()));
     }
 
+    /**
+     * Hands an event to another account, which can then change it as if it had added it (an admin added it for
+     * the organizers, say). The new account gets nothing else: no trust, no organizer page.
+     */
+    @Transactional
+    public OurEventDto handOver(long id, String toUsername, String adminUsername) {
+        OurEvent event = find(id);
+        User to = userRepository.findByUsername(toUsername == null ? "" : toUsername.strip())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No account " + toUsername));
+        String before = event.getSubmittedBy().getUsername();
+        if (!before.equals(to.getUsername())) {
+            event.setSubmittedBy(to);
+            changeRepository.save(new AdminChange(adminUsername, AdminChange.OUR_EVENT_OWNER,
+                    event.getName() + " (#" + event.eventId() + ")", before, to.getUsername(), clock.instant()));
+        }
+        return OurEventDto.of(event, to.getUsername(), List.of());
+    }
+
     /** The events this account added, newest first */
     @Transactional(readOnly = true)
     public List<OurEventDto> mine(String username) {

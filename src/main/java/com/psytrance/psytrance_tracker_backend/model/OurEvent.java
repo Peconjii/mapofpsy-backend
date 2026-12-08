@@ -185,6 +185,11 @@ public class OurEvent {
         return submittedBy;
     }
 
+    /** An admin hands the event to another account (e.g. the organizers of an event the admin added) */
+    public void setSubmittedBy(User submittedBy) {
+        this.submittedBy = submittedBy;
+    }
+
     public String getStatus() {
         return status;
     }

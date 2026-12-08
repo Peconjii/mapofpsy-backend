@@ -179,6 +179,33 @@ class OurEventIntegrationTest extends IntegrationTest {
                 .andExpect(status().isBadRequest());
     }
 
+    @Test
+    void anAdminHandsAnEventToItsOrganizersWhoCanThenChangeIt() throws Exception {
+        String body = mockMvc.perform(post("/api/our-events").header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON).content(event("Handed Night " + unique)))
+                .andReturn().getResponse().getContentAsString();
+        long id = ((Number) JsonPath.read(body, "$.id")).longValue();
+        String organizer = uniqueUsername();
+        register(organizer, PASSWORD);
+        String organizerToken = login(organizer, PASSWORD);
+
+        mockMvc.perform(put("/api/admin/our-events/{id}/owner", id).header("Authorization", bearer(organizerToken))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"username\": \"" + organizer + "\"}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(put("/api/admin/our-events/{id}/owner", id).header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"username\": \"nobody-" + unique + "\"}"))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(put("/api/admin/our-events/{id}/owner", id).header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"username\": \"" + organizer + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.submittedBy").value(organizer));
+
+        mockMvc.perform(get("/api/our-events/mine").header("Authorization", bearer(organizerToken)))
+                .andExpect(jsonPath("$[*].name", hasItem("Handed Night " + unique)));
+        mockMvc.perform(get("/api/our-events/{id}", id).header("Authorization", bearer(organizerToken)))
+                .andExpect(status().isOk());
+    }
+
     // An account whose email is confirmed (the link itself is tested in EmailVerificationIntegrationTest)
     @Test
     void onlyOrganizersFestivalsAndAdminsAddAFestival() throws Exception {
