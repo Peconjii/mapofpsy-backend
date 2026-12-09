@@ -1,5 +1,6 @@
 package com.psytrance.psytrance_tracker_backend.service.events;
 
+import org.springframework.dao.DataIntegrityViolationException;
 import com.psytrance.psytrance_tracker_backend.config.Admins;
 import com.psytrance.psytrance_tracker_backend.dto.ReviewRequest;
 import com.psytrance.psytrance_tracker_backend.dto.ReviewResponse;
@@ -46,7 +47,12 @@ public class ReviewService {
         review.setRating(request.getRating());
         review.setComment(request.getComment());
 
-        return ReviewResponse.from(reviewRepository.save(review));
+        try {
+            return ReviewResponse.from(reviewRepository.saveAndFlush(review));
+        } catch (DataIntegrityViolationException e) {
+            // Two first reviews at the same moment (uk_reviews_user_event): the other one was saved
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Your review was just saved; refresh to change it");
+        }
     }
 
     public List<ReviewResponse> getReviewsForEvent(String eventId) {

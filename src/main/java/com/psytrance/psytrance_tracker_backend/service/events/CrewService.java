@@ -1,5 +1,6 @@
 package com.psytrance.psytrance_tracker_backend.service.events;
 
+import static com.psytrance.psytrance_tracker_backend.util.Texts.blankToNull;
 import com.psytrance.psytrance_tracker_backend.dto.CrewView;
 import com.psytrance.psytrance_tracker_backend.dto.EventDto;
 import com.psytrance.psytrance_tracker_backend.model.TimetableSlot;
@@ -478,10 +479,6 @@ public class CrewService {
             sb.append(CODE_LETTERS.charAt(RANDOM.nextInt(CODE_LETTERS.length())));
         }
         return sb.toString();
-    }
-
-    private static String blankToNull(String s) {
-        return s == null || s.isBlank() ? null : s.strip();
     }
 
     private static String truncate(String s, int max) {

@@ -1,5 +1,6 @@
 package com.psytrance.psytrance_tracker_backend.service.events;
 
+import org.springframework.dao.DataIntegrityViolationException;
 import com.psytrance.psytrance_tracker_backend.model.Favorite;
 import com.psytrance.psytrance_tracker_backend.model.User;
 import com.psytrance.psytrance_tracker_backend.repository.FavoriteRepository;
@@ -36,7 +37,12 @@ public class FavoriteService {
         }
 
         Favorite favorite = new Favorite(eventId, eventName, user);
-        return favoriteRepository.save(favorite);
+        try {
+            return favoriteRepository.saveAndFlush(favorite);
+        } catch (DataIntegrityViolationException e) {
+            // A second click that came in at the same moment: the first one saved it (uk_favorites_user_event)
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Event is already in your favorites");
+        }
     }
 
     @Transactional

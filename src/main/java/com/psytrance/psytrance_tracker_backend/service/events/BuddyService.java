@@ -1,5 +1,6 @@
 package com.psytrance.psytrance_tracker_backend.service.events;
 
+import static com.psytrance.psytrance_tracker_backend.util.Texts.blankToNull;
 import com.psytrance.psytrance_tracker_backend.dto.Buddies;
 import com.psytrance.psytrance_tracker_backend.dto.BuddySettings;
 import com.psytrance.psytrance_tracker_backend.model.User;
@@ -81,10 +82,6 @@ public class BuddyService {
         user.setBuddyNote(blankToNull(settings.note()));
         user.setInstagram(blankToNull(settings.instagram()));
         return settingsOf(username);
-    }
-
-    private static String blankToNull(String s) {
-        return s == null || s.isBlank() ? null : s.strip();
     }
 
     private User findUser(String username) {

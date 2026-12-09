@@ -1,9 +1,13 @@
 package com.psytrance.psytrance_tracker_backend.integration;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -11,6 +15,21 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class FavoriteIntegrationTest extends IntegrationTest {
+
+    @Autowired
+    private JdbcClient jdbc;
+
+    @Test
+    void theDatabaseKeepsOneFavoriteAndOneReviewPerUserAndEvent() throws Exception {
+        long userId = register(uniqueUsername(), "password123");
+        String favorite = "insert into favorites (event_id, event_name, user_id) values ('115531', 'Boom Festival', ?)";
+        jdbc.sql(favorite).param(userId).update();
+        // what a double click that slipped past the check would do
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.sql(favorite).param(userId).update());
+        String review = "insert into reviews (event_id, user_id, rating, created_at) values ('115531', ?, 5, now())";
+        jdbc.sql(review).param(userId).update();
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.sql(review).param(userId).update());
+    }
 
     private static final String BOOM_FESTIVAL = """
             {"eventId": "115531", "eventName": "Boom Festival"}
