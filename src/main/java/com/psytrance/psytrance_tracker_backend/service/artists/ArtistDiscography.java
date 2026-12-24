@@ -11,6 +11,7 @@ import com.psytrance.psytrance_tracker_backend.util.ArtistNames;
 import jakarta.annotation.PostConstruct;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -58,6 +59,7 @@ public class ArtistDiscography {
     private static final Pattern YOUTUBE = Pattern.compile("(?:youtube\\.com/watch\\?v=|youtu\\.be/)([\\w-]{11})");
 
     private final JdbcClient jdbc;
+    private final JdbcTemplate jdbcTemplate;
     private final JsonMapper jsonMapper;
     private final MapFestivals mapFestivals;
     private final MapGenres mapGenres;
@@ -67,9 +69,10 @@ public class ArtistDiscography {
     private final AdminChangeRepository changeRepository;
     private final Clock clock;
 
-    public ArtistDiscography(JdbcClient jdbc, JsonMapper jsonMapper, MapFestivals mapFestivals, MapGenres mapGenres, FestivalPages festivalPages,
+    public ArtistDiscography(JdbcClient jdbc, JdbcTemplate jdbcTemplate, JsonMapper jsonMapper, MapFestivals mapFestivals, MapGenres mapGenres, FestivalPages festivalPages,
                              LabelPages labelPages, ArtistEditing artistEditing, AdminChangeRepository changeRepository, Clock clock) {
         this.jdbc = jdbc;
+        this.jdbcTemplate = jdbcTemplate;
         this.jsonMapper = jsonMapper;
         this.mapFestivals = mapFestivals;
         this.mapGenres = mapGenres;
@@ -155,29 +158,32 @@ public class ArtistDiscography {
         // punctuation) isn't added twice, and an empty country or first year is filled in.
         if (!seeded("artists.json albums 2026-12")) {
             Map<String, FileArtist> artists = read("map/artists.json", new TypeReference<>() { });
+            Map<String, List<String>> have = new HashMap<>();
+            Map<String, Integer> next = new HashMap<>();
+            jdbc.sql("select artist_slug, title, position from artist_albums").query(rs -> {
+                have.computeIfAbsent(rs.getString(1), k -> new ArrayList<>()).add(titleKey(rs.getString(2)));
+                next.merge(rs.getString(1), rs.getInt(3) + 1, Math::max);
+            });
+            List<Object[]> pages = new ArrayList<>();
+            List<Object[]> albums = new ArrayList<>();
             artists.forEach((name, a) -> {
                 String slug = ArtistNames.slug(name);
                 if (slug.isEmpty()) return;
-                if (jdbc.sql("select count(*) from artist_discography where artist_slug = ?").param(slug).query(Integer.class).single() == 0) {
-                    jdbc.sql("insert into artist_discography (artist_slug, country, since) values (?, ?, ?)")
-                            .params(slug, a.country(), a.since()).update();
-                } else {
-                    jdbc.sql("update artist_discography set country = coalesce(country, ?), since = coalesce(since, ?) where artist_slug = ?")
-                            .params(a.country(), a.since(), slug).update();
-                }
-                List<String> have = new ArrayList<>(jdbc.sql("select title from artist_albums where artist_slug = ?").param(slug)
-                        .query(String.class).list().stream().map(ArtistDiscography::titleKey).toList());
-                int position = jdbc.sql("select coalesce(max(position) + 1, 0) from artist_albums where artist_slug = ?").param(slug)
-                        .query(Integer.class).single();
+                pages.add(new Object[] {slug, a.country(), a.since()});
+                List<String> titles = have.computeIfAbsent(slug, k -> new ArrayList<>());
                 for (FileAlbum album : a.albums() == null ? List.<FileAlbum>of() : a.albums()) {
-                    if (have.size() >= MAX_ALBUMS) break;
+                    if (titles.size() >= MAX_ALBUMS) break;
                     String key = titleKey(album.title());
-                    if (key.isEmpty() || have.contains(key)) continue;
-                    jdbc.sql("insert into artist_albums (artist_slug, position, title, year) values (?, ?, ?, ?)")
-                            .params(slug, position++, album.title(), album.year()).update();
-                    have.add(key);
+                    if (key.isEmpty() || titles.contains(key)) continue;
+                    albums.add(new Object[] {slug, next.merge(slug, 1, Integer::sum) - 1, album.title(), album.year()});
+                    titles.add(key);
                 }
             });
+            batch("""
+                    insert into artist_discography (artist_slug, country, since) values (?, ?, ?)
+                    on conflict (artist_slug) do update set country = coalesce(artist_discography.country, excluded.country),
+                      since = coalesce(artist_discography.since, excluded.since)""", pages);
+            batch("insert into artist_albums (artist_slug, position, title, year) values (?, ?, ?, ?)", albums);
             done("artists.json albums 2026-12");
         }
         // The details of those albums (type, label, cover, link, tracks), once and only into empty fields, so what an
@@ -185,6 +191,7 @@ public class ArtistDiscography {
         // while the owner's editor stays empty and they can't correct them.
         if (!seeded("album details 2026-12")) {
             Map<String, FileArtist> artists = read("map/artists.json", new TypeReference<>() { });
+            List<Object[]> details = new ArrayList<>();
             artists.forEach((name, a) -> {
                 String slug = ArtistNames.slug(name);
                 if (slug.isEmpty() || a.albums() == null) return;
@@ -200,15 +207,15 @@ public class ArtistDiscography {
                     String fileType = album.type() != null ? album.type() : t == null ? null : t.type();
                     String type = fileType == null ? null : "compile".equalsIgnoreCase(fileType) ? "compilation" : fileType.toLowerCase(java.util.Locale.ROOT);
                     String label = album.label() != null ? album.label() : t == null ? null : t.label();
-                    jdbc.sql("""
-                                    update artist_albums set type = coalesce(type, ?), label = coalesce(label, ?),
-                                      cover = coalesce(cover, ?), link = coalesce(link, ?), tracks = coalesce(tracks, ?)
-                                    where artist_slug = ? and lower(regexp_replace(title, '[^[:alnum:]]', '', 'g')) = ?""")
-                            .params(type != null && TYPES.contains(type) ? type : null, label, album.cover(), link,
-                                    t == null || t.tracks() == null ? null : jsonMapper.writeValueAsString(t.tracks()),
-                                    slug, titleKey(album.title())).update();
+                    details.add(new Object[] {type != null && TYPES.contains(type) ? type : null, label, album.cover(), link,
+                            t == null || t.tracks() == null ? null : jsonMapper.writeValueAsString(t.tracks()),
+                            slug, titleKey(album.title())});
                 }
             });
+            batch("""
+                    update artist_albums set type = coalesce(type, ?), label = coalesce(label, ?),
+                      cover = coalesce(cover, ?), link = coalesce(link, ?), tracks = coalesce(tracks, ?)
+                    where artist_slug = ? and lower(regexp_replace(title, '[^[:alnum:]]', '', 'g')) = ?""", details);
             done("album details 2026-12");
         }
         if (!seeded("appearances.json")) {
@@ -671,6 +678,11 @@ public class ArtistDiscography {
     /** "Gourmet Noise" and "gourmet noise!" are the same album */
     static String titleKey(String title) {
         return title == null ? "" : title.toLowerCase(java.util.Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]", "");
+    }
+
+    /** Many rows in one trip to the database: one by one, the first start outlasted Render's wait for an open port */
+    private void batch(String sql, List<Object[]> rows) {
+        jdbcTemplate.batchUpdate(sql, rows);
     }
 
     private boolean seeded(String name) {
