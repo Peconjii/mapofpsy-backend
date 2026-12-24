@@ -265,6 +265,11 @@ public class ArtistEditing {
                 .orElse(List.of());
     }
 
+    /** Someone runs this artist's page (claimed it), so the artist decides about its albums */
+    public boolean isOwned(String slug) {
+        return ownerRepository.existsById(ArtistNames.slug(slug));
+    }
+
     public boolean canEdit(String slug, String username) {
         if (username == null) {
             return false;

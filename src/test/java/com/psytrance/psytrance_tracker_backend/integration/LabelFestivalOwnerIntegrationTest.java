@@ -100,6 +100,58 @@ class LabelFestivalOwnerIntegrationTest extends IntegrationTest {
                 .andExpect(status().isNoContent());
     }
 
+    private static final String IMPORT_LINK = "{\"artist\": \"Talpa\", \"link\": \"https://example.com/not-an-album\"}";
+
+    @Test
+    void aLabelOwnerAddsAndFixesReleasesOnTheLabel() throws Exception {
+        String release = "Label Test Release " + uniqueLetters();
+        String body = """
+                {"artist": "Talpa", "oldTitle": %s, "album": {"title": "%s", "year": 2024, "type": "ep", "label": "Other Label",
+                 "tracks": [{"title": "One", "youtube": "dQw4w9WgXcQ"}]}}""";
+        // Not the owner yet: no saving, no importing from a link
+        mockMvc.perform(post("/api/labels/releases/import").param("label", LABEL).header("Authorization", bearer(ownerToken))
+                        .contentType(MediaType.APPLICATION_JSON).content(IMPORT_LINK))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(put("/api/labels/releases").param("label", LABEL).header("Authorization", bearer(ownerToken))
+                        .contentType(MediaType.APPLICATION_JSON).content(body.formatted("null", release)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(put("/api/admin/labels/owner").param("label", LABEL).header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"username\": \"%s\"}".formatted(owner)))
+                .andExpect(status().isNoContent());
+
+        // Importing reads only album links (a link that isn't one is a 400, before any outside call)
+        mockMvc.perform(post("/api/labels/releases/import").param("label", LABEL).header("Authorization", bearer(ownerToken))
+                        .contentType(MediaType.APPLICATION_JSON).content(IMPORT_LINK))
+                .andExpect(status().isBadRequest());
+
+        // A new release of the crew: the label stays this label
+        mockMvc.perform(put("/api/labels/releases").param("label", LABEL).header("Authorization", bearer(ownerToken))
+                        .contentType(MediaType.APPLICATION_JSON).content(body.formatted("null", release)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.artist").value("Talpa"))
+                .andExpect(jsonPath("$.album.label").value(LABEL))
+                .andExpect(jsonPath("$.album.tracks[0].title").value("One"));
+        // The same title again is a conflict; an artist outside the crew isn't the label's
+        mockMvc.perform(put("/api/labels/releases").param("label", LABEL).header("Authorization", bearer(ownerToken))
+                        .contentType(MediaType.APPLICATION_JSON).content(body.formatted("null", release)))
+                .andExpect(status().isConflict());
+        mockMvc.perform(put("/api/labels/releases").param("label", LABEL).header("Authorization", bearer(ownerToken))
+                        .contentType(MediaType.APPLICATION_JSON).content(body.replace("Talpa", "Hux Flux").formatted("null", release)))
+                .andExpect(status().isBadRequest());
+
+        // Fixing it: found by its old title
+        mockMvc.perform(put("/api/labels/releases").param("label", LABEL).header("Authorization", bearer(ownerToken))
+                        .contentType(MediaType.APPLICATION_JSON).content(body.formatted("\"" + release + "\"", release + " (Remixes)")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.album.title").value(release + " (Remixes)"));
+        mockMvc.perform(get("/api/labels/releases").param("label", LABEL).header("Authorization", bearer(ownerToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].album.title").value(hasItem(release + " (Remixes)")))
+                .andExpect(jsonPath("$[*].album.title").value(not(hasItem(release))));
+        mockMvc.perform(get("/api/labels/releases").param("label", LABEL))
+                .andExpect(status().isUnauthorized());
+    }
+
     @Test
     void aFestivalOwnerWritesThePageAndLinksTheOrganizer() throws Exception {
         String organizer = organizers.record("Festival Crew " + uniqueLetters(), null);

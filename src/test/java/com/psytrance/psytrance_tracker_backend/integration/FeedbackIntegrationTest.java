@@ -222,6 +222,11 @@ class FeedbackIntegrationTest extends IntegrationTest {
                 .andExpect(status().isOk());
         mockMvc.perform(get("/api/admin/upkeep/dead-tracks").header("Authorization", bearer(adminToken)))
                 .andExpect(status().isOk());
+        // releases hidden for want of a track list, e.g. Texas Faggott's From Israel With Love
+        mockMvc.perform(get("/api/admin/upkeep/hidden-releases")).andExpect(status().is4xxClientError());
+        mockMvc.perform(get("/api/admin/upkeep/hidden-releases").header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.slug == 'texas-faggott')].titles[*]").value(org.hamcrest.Matchers.hasItem("From Israel With Love")));
     }
 
     private ResultActions send(String json) throws Exception {

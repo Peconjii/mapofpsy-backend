@@ -1,5 +1,9 @@
 package com.psytrance.psytrance_tracker_backend.controller;
 
+import com.psytrance.psytrance_tracker_backend.model.AdminChange;
+import com.psytrance.psytrance_tracker_backend.repository.AdminChangeRepository;
+import com.psytrance.psytrance_tracker_backend.service.artists.ArtistDiscography;
+
 import com.psytrance.psytrance_tracker_backend.config.Admins;
 import com.psytrance.psytrance_tracker_backend.dto.AdminChangeDto;
 import com.psytrance.psytrance_tracker_backend.service.map.MapPlacements;
@@ -18,10 +22,15 @@ import java.util.List;
 public class AdminChangeController {
 
     private final MapPlacements mapPlacements;
+    private final ArtistDiscography discography;
+    private final AdminChangeRepository changeRepository;
     private final Admins admins;
 
-    public AdminChangeController(MapPlacements mapPlacements, Admins admins) {
+    public AdminChangeController(MapPlacements mapPlacements, ArtistDiscography discography,
+                                 AdminChangeRepository changeRepository, Admins admins) {
         this.mapPlacements = mapPlacements;
+        this.discography = discography;
+        this.changeRepository = changeRepository;
         this.admins = admins;
     }
 
@@ -36,6 +45,11 @@ public class AdminChangeController {
     @PostMapping("/{id}/undo")
     public AdminChangeDto undo(@PathVariable long id, Authentication authentication) {
         String admin = admins.requireAdmin(authentication);
+        AdminChange change = changeRepository.findById(id).orElse(null);
+        if (change != null && AdminChange.ALBUMS_EDIT.equals(change.getKind())) {
+            discography.undoAlbums(change, admin);
+            return AdminChangeDto.from(change, changeRepository.findFirstByUndoOf(id).map(AdminChange::getId).orElse(null));
+        }
         return mapPlacements.undo(id, admin);
     }
 }

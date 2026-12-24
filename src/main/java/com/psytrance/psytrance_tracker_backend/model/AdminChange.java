@@ -57,6 +57,9 @@ public class AdminChange {
     public static final String LABEL_PROFILE = "LABEL_PROFILE";
     /** A genre's texts and key tracks on the galaxy were changed (Admin -> Galaxy); can be undone */
     public static final String GENRE_CONTENT = "GENRE_CONTENT";
+    /** An artist's albums were written (by the artist, their label or an admin); before/after are JSON copies
+     *  {"slug", "albums"} of the whole list with tracks; can be undone */
+    public static final String ALBUMS_EDIT = "ALBUMS_EDIT";
     /** A label's or festival's map details (StationDetails); target "LABEL:name" or "FESTIVAL:id", values JSON */
     public static final String STATION_DETAILS = "STATION_DETAILS";
     /** An account was linked to a label as its owner, or unlinked; before/after are the usernames (no undo) */

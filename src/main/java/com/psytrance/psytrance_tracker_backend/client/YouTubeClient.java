@@ -77,6 +77,97 @@ public class YouTubeClient {
         }
     }
 
+    /** A playlist's title and its videos in order (an album on a "- Topic" channel: one video per track); 1 quota unit per 50 */
+    public Playlist playlist(String playlistId) {
+        if (!isEnabled()) {
+            return null;
+        }
+        try {
+            PlaylistsResponse info = restClient.get()
+                    .uri(uri -> uri.path("/youtube/v3/playlists").queryParam("part", "snippet").queryParam("id", playlistId)
+                            .queryParam("key", apiKey).build())
+                    .retrieve().body(PlaylistsResponse.class);
+            if (info == null || info.items() == null || info.items().isEmpty()) {
+                return null;
+            }
+            List<YouTubeVideo> videos = new java.util.ArrayList<>();
+            String page = null;
+            do {
+                String pageToken = page;
+                ItemsResponse items = restClient.get()
+                        .uri(uri -> {
+                            uri.path("/youtube/v3/playlistItems").queryParam("part", "snippet").queryParam("maxResults", 50)
+                                    .queryParam("playlistId", playlistId).queryParam("key", apiKey);
+                            if (pageToken != null) {
+                                uri.queryParam("pageToken", pageToken);
+                            }
+                            return uri.build();
+                        })
+                        .retrieve().body(ItemsResponse.class);
+                if (items == null || items.items() == null) {
+                    break;
+                }
+                for (PlaylistItem item : items.items()) {
+                    if (item.snippet() != null && item.snippet().resourceId() != null && item.snippet().resourceId().videoId() != null) {
+                        videos.add(new YouTubeVideo(item.snippet().resourceId().videoId(),
+                                HtmlUtils.htmlUnescape(Objects.toString(item.snippet().title(), ""))));
+                    }
+                }
+                page = items.nextPageToken();
+            } while (page != null && videos.size() < 200);
+            Snippet first = info.items().get(0).snippet();
+            return new Playlist(HtmlUtils.htmlUnescape(Objects.toString(first == null ? null : first.title(), "")), videos);
+        } catch (RestClientException e) {
+            throw new YouTubeUnavailableException("YouTube playlist failed", e);
+        }
+    }
+
+    /** Playlists for a query, best match first (100 quota units) */
+    public List<String> searchPlaylists(String query) {
+        if (!isEnabled()) {
+            return List.of();
+        }
+        try {
+            SearchResponse response = restClient.get()
+                    .uri(uri -> uri.path("/youtube/v3/search").queryParam("part", "snippet").queryParam("type", "playlist")
+                            .queryParam("maxResults", 5).queryParam("q", query).queryParam("key", apiKey).build())
+                    .retrieve().body(SearchResponse.class);
+            if (response == null || response.items() == null) {
+                return List.of();
+            }
+            return response.items().stream().filter(i -> i.id() != null && i.id().playlistId() != null).map(i -> i.id().playlistId()).toList();
+        } catch (RestClientException e) {
+            throw new YouTubeUnavailableException("YouTube search failed", e);
+        }
+    }
+
+    public record Playlist(String title, List<YouTubeVideo> videos) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record PlaylistsResponse(List<PlaylistInfo> items) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record PlaylistInfo(Snippet snippet) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record ItemsResponse(List<PlaylistItem> items, String nextPageToken) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record PlaylistItem(ItemSnippet snippet) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record ItemSnippet(String title, ResourceId resourceId) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record ResourceId(String videoId) {
+    }
+
     public record YouTubeVideo(String videoId, String title) {
     }
 
@@ -89,7 +180,7 @@ public class YouTubeClient {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    record ItemId(String videoId) {
+    record ItemId(String videoId, String playlistId) {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
