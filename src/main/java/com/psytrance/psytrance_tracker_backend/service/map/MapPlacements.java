@@ -5,6 +5,7 @@ import com.psytrance.psytrance_tracker_backend.service.events.EventGenreAdmin;
 
 import com.psytrance.psytrance_tracker_backend.dto.AdminArtistDto;
 import com.psytrance.psytrance_tracker_backend.dto.AdminChangeDto;
+import com.psytrance.psytrance_tracker_backend.dto.ArtistListsRequest;
 import com.psytrance.psytrance_tracker_backend.model.AdminChange;
 import com.psytrance.psytrance_tracker_backend.model.Artist;
 import com.psytrance.psytrance_tracker_backend.model.MapArtistGenre;
@@ -159,6 +160,31 @@ public class MapPlacements {
             if (row.isMain()) main.put(row.getArtistName(), row.getGenreId());
         }
         return main;
+    }
+
+    /**
+     * {@code artist name -> the tracks on their profile}, for the artists on the map who wrote any, in the order of
+     * the profile. A map name that is an alias of an artist (merged in the admin) gets that artist's tracks.
+     */
+    public Map<String, List<ArtistListsRequest.Track>> artistTracks() {
+        Map<String, List<ArtistListsRequest.Track>> bySlug = new HashMap<>();
+        jdbc.sql("select artist_slug, title, url from artist_tracks order by artist_slug, position")
+                .query((rs, n) -> Map.entry(rs.getString("artist_slug"),
+                        new ArtistListsRequest.Track(rs.getString("title"), rs.getString("url"))))
+                .list()
+                .forEach(row -> bySlug.computeIfAbsent(row.getKey(), slug -> new ArrayList<>()).add(row.getValue()));
+        jdbc.sql("select l.alias_slug, a.slug from artist_aliases l join artists a on a.id = l.artist_id")
+                .query((rs, n) -> Map.entry(rs.getString("alias_slug"), rs.getString("slug")))
+                .list()
+                .forEach(alias -> {
+                    if (bySlug.containsKey(alias.getValue())) bySlug.putIfAbsent(alias.getKey(), bySlug.get(alias.getValue()));
+                });
+        Map<String, List<ArtistListsRequest.Track>> byName = new LinkedHashMap<>();
+        for (MapArtistGenre row : placementRepository.findAllByOrderByIdAsc()) {
+            List<ArtistListsRequest.Track> tracks = bySlug.get(ArtistNames.slug(row.getArtistName()));
+            if (tracks != null) byName.put(row.getArtistName(), tracks);
+        }
+        return byName;
     }
 
     // An artist's rows with the main genre first, as the panel and the history show them

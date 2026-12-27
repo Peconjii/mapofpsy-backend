@@ -103,6 +103,27 @@ class ArtistOwnerIntegrationTest extends IntegrationTest {
                 .andExpect(jsonPath("$.festivals[1].url").doesNotExist());
     }
 
+    /** The case of Wulfelius: on the map with tracks on the profile, and none of them on the star */
+    @Test
+    void theProfilesTracksReachTheMapOnceTheArtistIsOnIt() throws Exception {
+        mockMvc.perform(put("/api/artists/{slug}/tracks", artistSlug).header("Authorization", bearer(ownerToken))
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                                {"tracks": [{"title": "First Light", "url": "https://soundcloud.com/x/first-light"},
+                                            {"title": "Deep Roots", "url": "https://youtu.be/37H53d98M1g"}]}
+                                """))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/map/artist-tracks"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$['%s']".formatted(artistName)).doesNotExist());
+
+        mapPlacements.setGenres(artistName, List.of("darkprog", "experimental"), ADMIN);
+
+        mockMvc.perform(get("/api/map/artist-tracks"))
+                .andExpect(jsonPath("$['%s'].length()".formatted(artistName)).value(2))
+                .andExpect(jsonPath("$['%s'][0].title".formatted(artistName)).value("First Light"))
+                .andExpect(jsonPath("$['%s'][1].url".formatted(artistName)).value("https://youtu.be/37H53d98M1g"));
+    }
+
     @Test
     void onlyTheOwnerAndAdminsMayEditAndListsHaveLimits() throws Exception {
         String stranger = uniqueUsername();

@@ -1,5 +1,6 @@
 package com.psytrance.psytrance_tracker_backend.controller;
 
+import com.psytrance.psytrance_tracker_backend.dto.ArtistListsRequest;
 import com.psytrance.psytrance_tracker_backend.dto.GenreShare;
 import com.psytrance.psytrance_tracker_backend.dto.MapEventDto;
 import com.psytrance.psytrance_tracker_backend.dto.MapPeriod;
@@ -48,6 +49,15 @@ public class MapController {
     @GetMapping("/main-genres")
     public Map<String, String> mainGenres() {
         return mapPlacements.mainGenres();
+    }
+
+    /**
+     * {@code GET /api/map/artist-tracks}: {@code artist -> [{title, url}]}, the tracks the artists on the map put on
+     * their own profiles. The galaxy shows them on their star, next to the key tracks; artists without any are left out.
+     */
+    @GetMapping("/artist-tracks")
+    public Map<String, List<ArtistListsRequest.Track>> artistTracks() {
+        return mapPlacements.artistTracks();
     }
 
     /** Each genre's texts and key tracks, as admins and editors fixed them in Admin -> Galaxy */
