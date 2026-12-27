@@ -82,6 +82,12 @@ Requests go through the usual layers: **controller** (HTTP, validation) → **se
   Tokens Google no longer knows are dropped. Without `FIREBASE_CREDENTIALS` push is off.
 - **A database that can sleep.** Neon bills or limits compute hours, so the connection pool keeps no idle connections
   and the background jobs run once an hour: the database suspends itself in between.
+- **The galaxy's data is worked out once, not per visitor.** `MapAnswers` keeps the 14 answers of `/api/map/*` ready in
+  memory. After a saved change (`MapChangeFilter`) or newly read line-ups they are worked out again when next asked for;
+  when Goabase's list changed, visitors get the old answer while the new one is made in the background. With an ETag
+  the browser downloads the album list (about 550 KB) again only when it changed.
+- **One connection at a time.** `spring.jpa.open-in-view` is off: with it on, requests that read with both JPA and
+  `JdbcClient` needed two connections at once, and five of them locked up the whole pool.
 - **Releases.** `ArtistDiscography` keeps each artist's country, first year and releases (type, label, cover, link,
   tracks). `artists.json` and `map/albums/` fill the tables once; after that the artist, the label or an admin edits
   them, with history and undo. `AlbumImport` reads one album from a Deezer, Bandcamp or YouTube playlist link into the

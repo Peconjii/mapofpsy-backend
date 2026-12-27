@@ -47,6 +47,9 @@ public class EventService {
     // volatile: a request thread must see the new list as soon as another thread stores it
     private volatile CachedEvents cache;
 
+    // Goes up when the list read from Goabase and our events is different from the one before
+    private volatile long listVersion;
+
     // Details come from a separate Goabase call per event, so they are cached per event id
     private final Map<Long, CachedDetails> detailsCache = new ConcurrentHashMap<>();
 
@@ -80,6 +83,23 @@ public class EventService {
         return allEvents().stream()
                 .filter(event -> event.lastDay() != null && !event.lastDay().isBefore(today))
                 .toList();
+    }
+
+    /** Another number whenever the event list changed; for answers made from the list (see MapAnswers) */
+    public long listVersion() {
+        return listVersion;
+    }
+
+    /** When the list was last read, null before the first time */
+    public Instant listReadAt() {
+        CachedEvents current = cache;
+        return current == null ? null : current.fetchedAt();
+    }
+
+    /** Whether it is time to read the list again; the next one who asks for events does it */
+    public boolean isListDue() {
+        CachedEvents current = cache;
+        return current == null || !current.isFresh(clock.instant(), cacheTtl);
     }
 
     public EventDto findById(long id) {
@@ -142,7 +162,11 @@ public class EventService {
                         .map(EventDto::from)
                         .sorted(BY_START_DATE)
                         .toList();
+                boolean different = current == null || !events.equals(current.events());
                 cache = new CachedEvents(events, clock.instant());
+                if (different) {
+                    listVersion++;
+                }
                 return events;
             } catch (GoabaseUnavailableException e) {
                 if (current == null) {

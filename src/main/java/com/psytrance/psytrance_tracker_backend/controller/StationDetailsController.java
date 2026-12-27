@@ -1,7 +1,10 @@
 package com.psytrance.psytrance_tracker_backend.controller;
 
+import com.psytrance.psytrance_tracker_backend.service.map.MapAnswers;
+import com.psytrance.psytrance_tracker_backend.service.map.MapAnswers.Kind;
 import com.psytrance.psytrance_tracker_backend.service.map.StationDetails;
 import jakarta.validation.constraints.Size;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -22,15 +25,17 @@ import static com.psytrance.psytrance_tracker_backend.util.Logins.usernameOrNull
 public class StationDetailsController {
 
     private final StationDetails stationDetails;
+    private final MapAnswers mapAnswers;
 
-    public StationDetailsController(StationDetails stationDetails) {
+    public StationDetailsController(StationDetails stationDetails, MapAnswers mapAnswers) {
+        this.mapAnswers = mapAnswers;
         this.stationDetails = stationDetails;
     }
 
     /** Every changed label and festival; the map puts them over its files */
     @GetMapping("/api/map/details")
-    public List<StationDetails.Station> all() {
-        return stationDetails.all();
+    public ResponseEntity<byte[]> all() {
+        return mapAnswers.get(Kind.DETAILS);
     }
 
     /** Example: {@code GET /api/map/details/FESTIVAL?key=jungle}: the changed details and whether you may change them */

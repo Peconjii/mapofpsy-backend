@@ -1,16 +1,12 @@
 package com.psytrance.psytrance_tracker_backend.controller;
 
-import com.psytrance.psytrance_tracker_backend.dto.ArtistListsRequest;
 import com.psytrance.psytrance_tracker_backend.dto.GenreShare;
-import com.psytrance.psytrance_tracker_backend.dto.MapEventDto;
 import com.psytrance.psytrance_tracker_backend.dto.MapPeriod;
-import com.psytrance.psytrance_tracker_backend.dto.TimetableDto;
-import com.psytrance.psytrance_tracker_backend.service.events.EventTimetables;
-import com.psytrance.psytrance_tracker_backend.service.map.GalaxyContent;
-import com.psytrance.psytrance_tracker_backend.service.map.MapExtras;
-import com.psytrance.psytrance_tracker_backend.service.map.MapPlacements;
+import com.psytrance.psytrance_tracker_backend.service.map.MapAnswers;
+import com.psytrance.psytrance_tracker_backend.service.map.MapAnswers.Kind;
 import com.psytrance.psytrance_tracker_backend.service.map.MapService;
 import jakarta.validation.constraints.Size;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -25,30 +21,23 @@ import java.util.Map;
 public class MapController {
 
     private final MapService mapService;
-    private final MapPlacements mapPlacements;
-    private final EventTimetables eventTimetables;
-    private final MapExtras mapExtras;
-    private final GalaxyContent galaxyContent;
+    private final MapAnswers mapAnswers;
 
-    public MapController(MapService mapService, MapPlacements mapPlacements, EventTimetables eventTimetables,
-                         MapExtras mapExtras, GalaxyContent galaxyContent) {
-        this.galaxyContent = galaxyContent;
+    public MapController(MapService mapService, MapAnswers mapAnswers) {
         this.mapService = mapService;
-        this.eventTimetables = eventTimetables;
-        this.mapPlacements = mapPlacements;
-        this.mapExtras = mapExtras;
+        this.mapAnswers = mapAnswers;
     }
 
     /** Which artists orbit which genre star: {@code {"forest": ["Derango", ...], ...}}. Admins edit it in the panel. */
     @GetMapping("/placements")
-    public Map<String, List<String>> getPlacements() {
-        return mapPlacements.placements();
+    public ResponseEntity<byte[]> getPlacements() {
+        return mapAnswers.get(Kind.PLACEMENTS);
     }
 
     /** {@code GET /api/map/main-genres}: {@code artist -> genre id}, the one star each artist orbits */
     @GetMapping("/main-genres")
-    public Map<String, String> mainGenres() {
-        return mapPlacements.mainGenres();
+    public ResponseEntity<byte[]> mainGenres() {
+        return mapAnswers.get(Kind.MAIN_GENRES);
     }
 
     /**
@@ -56,32 +45,32 @@ public class MapController {
      * their own profiles. The galaxy shows them on their star, next to the key tracks; artists without any are left out.
      */
     @GetMapping("/artist-tracks")
-    public Map<String, List<ArtistListsRequest.Track>> artistTracks() {
-        return mapPlacements.artistTracks();
+    public ResponseEntity<byte[]> artistTracks() {
+        return mapAnswers.get(Kind.ARTIST_TRACKS);
     }
 
     /** Each genre's texts and key tracks, as admins and editors fixed them in Admin -> Galaxy */
     @GetMapping("/content")
-    public Map<String, GalaxyContent.Content> getContent() {
-        return galaxyContent.all();
+    public ResponseEntity<byte[]> getContent() {
+        return mapAnswers.get(Kind.CONTENT);
     }
 
     /** The labels and festivals admins added to the map, next to the ones in the bundled map files */
     @GetMapping("/extras")
-    public MapExtras.Extras getExtras() {
-        return mapExtras.all();
+    public ResponseEntity<byte[]> getExtras() {
+        return mapAnswers.get(Kind.EXTRAS);
+    }
+
+    /** Every upcoming festival with a genre (kind Festival, three days or more), however far ahead */
+    @GetMapping("/festivals")
+    public ResponseEntity<byte[]> getFestivals() {
+        return mapAnswers.get(Kind.FESTIVALS);
     }
 
     /** Example: {@code GET /api/map/events?period=MONTH}. Events with their Map of Psy genres, soonest first. */
-    /** Every upcoming festival with a genre (kind Festival, three days or more), however far ahead */
-    @GetMapping("/festivals")
-    public List<MapEventDto> getFestivals() {
-        return mapService.findFestivals();
-    }
-
     @GetMapping("/events")
-    public List<MapEventDto> getEvents(@RequestParam(defaultValue = "WEEK") MapPeriod period) {
-        return mapService.findEvents(period);
+    public ResponseEntity<byte[]> getEvents(@RequestParam(defaultValue = "WEEK") MapPeriod period) {
+        return mapAnswers.get(Kind.events(period));
     }
 
     /**
@@ -89,8 +78,8 @@ public class MapController {
      * map can send a ship to each genre's star when it plays. Times are on the venue clock, with its UTC offset.
      */
     @GetMapping("/timetables")
-    public List<TimetableDto> getTimetables(@RequestParam(defaultValue = "WEEK") MapPeriod period) {
-        return eventTimetables.forEvents(mapService.findEventIds(period));
+    public ResponseEntity<byte[]> getTimetables(@RequestParam(defaultValue = "WEEK") MapPeriod period) {
+        return mapAnswers.get(Kind.timetables(period));
     }
 
     /**

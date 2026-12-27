@@ -2,6 +2,9 @@ package com.psytrance.psytrance_tracker_backend.controller;
 
 import com.psytrance.psytrance_tracker_backend.service.artists.AlbumImport;
 import com.psytrance.psytrance_tracker_backend.service.artists.ArtistDiscography;
+import com.psytrance.psytrance_tracker_backend.service.map.MapAnswers;
+import com.psytrance.psytrance_tracker_backend.service.map.MapAnswers.Kind;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -22,22 +25,24 @@ public class DiscographyController {
 
     private final ArtistDiscography discography;
     private final AlbumImport albumImport;
+    private final MapAnswers mapAnswers;
 
-    public DiscographyController(ArtistDiscography discography, AlbumImport albumImport) {
+    public DiscographyController(ArtistDiscography discography, AlbumImport albumImport, MapAnswers mapAnswers) {
+        this.mapAnswers = mapAnswers;
         this.discography = discography;
         this.albumImport = albumImport;
     }
 
     /** {@code artist slug -> country, since, albums} */
     @GetMapping("/api/map/discography")
-    public Map<String, ArtistDiscography.Discography> all() {
-        return discography.all();
+    public ResponseEntity<byte[]> all() {
+        return mapAnswers.get(Kind.DISCOGRAPHY);
     }
 
     /** Every set at a festival station of the map */
     @GetMapping("/api/map/sets")
-    public List<ArtistDiscography.Set> sets() {
-        return discography.sets();
+    public ResponseEntity<byte[]> sets() {
+        return mapAnswers.get(Kind.SETS);
     }
 
     @GetMapping("/api/artists/{slug}/discography")

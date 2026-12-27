@@ -2,6 +2,7 @@ package com.psytrance.psytrance_tracker_backend.config;
 
 import com.psytrance.psytrance_tracker_backend.service.artists.ArtistFollows;
 import com.psytrance.psytrance_tracker_backend.service.artists.ArtistIndexer;
+import com.psytrance.psytrance_tracker_backend.service.map.MapAnswers;
 import com.psytrance.psytrance_tracker_backend.service.site.Images;
 import com.psytrance.psytrance_tracker_backend.service.site.Upkeep;
 import com.psytrance.psytrance_tracker_backend.service.mail.ReminderService;
@@ -31,9 +32,11 @@ public class BackgroundJobs {
     private final WeeklyDigest weeklyDigest;
     private final Images images;
     private final Upkeep upkeep;
+    private final MapAnswers mapAnswers;
 
     public BackgroundJobs(ReminderService reminderService, ArtistIndexer artistIndexer, ArtistFollows artistFollows,
-                          WeeklyDigest weeklyDigest, Images images, Upkeep upkeep) {
+                          WeeklyDigest weeklyDigest, Images images, Upkeep upkeep, MapAnswers mapAnswers) {
+        this.mapAnswers = mapAnswers;
         this.upkeep = upkeep;
         this.weeklyDigest = weeklyDigest;
         this.images = images;
@@ -93,6 +96,8 @@ public class BackgroundJobs {
         try {
             int read = artistIndexer.indexNextBatch();
             if (read > 0) {
+                // New line-ups give events their genres on the galaxy
+                mapAnswers.changed();
                 log.info("Read the line-ups of {} events for the artist index", read);
             }
         } catch (RuntimeException e) {

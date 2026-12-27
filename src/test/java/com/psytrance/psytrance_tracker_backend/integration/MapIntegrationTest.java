@@ -8,11 +8,16 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import java.time.LocalDate;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.Callable;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.LongStream;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -96,6 +101,21 @@ class MapIntegrationTest extends IntegrationTest {
         String ids = String.join(",", LongStream.rangeClosed(1, 101).mapToObj(String::valueOf).toList());
         mockMvc.perform(get("/api/map/genres").param("ids", ids))
                 .andExpect(status().isBadRequest());
+    }
+
+    /** Here every request works out its own answer: with more of them than connections, none may wait for another */
+    @Test
+    void aCrowdBiggerThanTheConnectionPoolDoesNotLockUp() throws Exception {
+        artistIndexer.indexNextBatch();
+        var pool = Executors.newFixedThreadPool(24);
+        try {
+            Callable<Integer> visit = () -> mockMvc.perform(get("/api/map/events")).andReturn().getResponse().getStatus();
+            for (var answer : pool.invokeAll(Collections.nCopies(240, visit), 25, TimeUnit.SECONDS)) {
+                assertThat(answer.get()).isEqualTo(200);
+            }
+        } finally {
+            pool.shutdownNow();
+        }
     }
 
     @Test
