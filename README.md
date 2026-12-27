@@ -1,16 +1,17 @@
 # Map of Psy: backend
 
-[![CI](https://github.com/Peconjii/psytrance-tracker-backend/actions/workflows/ci.yml/badge.svg)](https://github.com/Peconjii/psytrance-tracker-backend/actions/workflows/ci.yml)
+[![CI](https://github.com/Peconjii/mapofpsy-backend/actions/workflows/ci.yml/badge.svg)](https://github.com/Peconjii/mapofpsy-backend/actions/workflows/ci.yml)
 
 REST API for **Map of Psy**, a galaxy of psytrance genres where every upcoming party sails as a ship to the
 stars of the genres it plays. It pulls events from the public [Goabase](https://www.goabase.net) API, reads
 their line-ups to work out who plays where and which **map genres** each party has, reads **timetables** from
 the line-ups, and lets users register, save events, say they're going, write reviews, **follow artists** and
-get emails. Artists, organizers, labels and festivals can own their pages. Admins and editors correct the
+get emails. It also keeps an **encyclopedia** of artists, their releases with track lists, labels and festivals.
+Artists, organizers, labels and festivals can own their pages. Admins and editors correct the
 data in an **admin panel** with a change history and undo, including the galaxy itself: each genre's texts,
 key tracks (with the second of the drop, for the quiz) and what has been verified.
 
-**Frontend (React):** [Peconjii/psytrance-tracker](https://github.com/Peconjii/psytrance-tracker)
+**Frontend (React):** [Peconjii/mapofpsy-frontend](https://github.com/Peconjii/mapofpsy-frontend)
 (screenshots are in its README)
 
 **Live: [mapofpsy.com](https://mapofpsy.com)** · API:
@@ -25,7 +26,7 @@ key tracks (with the second of the drop, for the quiz) and what has been verifie
 - **PostgreSQL** with **Hibernate / JPA** and **Flyway** migrations
 - **JWT** authentication (JJWT) with **BCrypt** password hashing, and **Sign in with Google** (Google ID tokens
   checked with Spring Security's JOSE support)
-- Spring **RestClient** for the Goabase, YouTube Data API and **Brevo** (email) integrations
+- Spring **RestClient** for the Goabase, YouTube Data API, Deezer, **Brevo** (email) and Firebase (push) integrations
 - **JUnit 5**, **Mockito**, **AssertJ**, **Testcontainers**, **MockMvc**
 - **GitHub Actions** CI
 - **Maven**
@@ -44,10 +45,10 @@ flowchart LR
         S --> Y[YouTubeClient]
         S --> B[BrevoMailSender]
         F[JwtFilter] -.checks token.-> C
-        J[BackgroundJobs<br/>reminders + new-gig emails hourly,<br/>artist index every few minutes] --> S
+        J[BackgroundJobs, hourly:<br/>reminders, new-gig and weekly emails,<br/>artist index, daily video check] --> S
     end
 
-    R --> DB[(PostgreSQL<br/>users, favorites, reviews, going,<br/>artists, event genres, timetables,<br/>map placements, galaxy content,<br/>follows, pages and owners, images,<br/>feedback, admin changes)]
+    R --> DB[(PostgreSQL<br/>users, favorites, reviews, going,<br/>artists, event genres, timetables,<br/>map placements, galaxy content,<br/>releases and tracks, crews, follows, pages and owners, images,<br/>feedback, admin changes)]
     G -->|full list, at most every 10 min| GA[Goabase API]
     Y -->|festival aftermovies, about once a month each| YT[YouTube Data API]
     B -->|HTTPS| BR[Brevo email API]
@@ -79,13 +80,19 @@ Requests go through the usual layers: **controller** (HTTP, validation) → **se
   the service account signs a short token that Google trades for an access token. Phones register at
   `POST /api/me/push`; a timetable coming out for an event you're going to, or someone joining your crew, sends one.
   Tokens Google no longer knows are dropped. Without `FIREBASE_CREDENTIALS` push is off.
+- **A database that can sleep.** Neon bills or limits compute hours, so the connection pool keeps no idle connections
+  and the background jobs run once an hour: the database suspends itself in between.
+- **Releases.** `ArtistDiscography` keeps each artist's country, first year and releases (type, label, cover, link,
+  tracks). `artists.json` and `map/albums/` fill the tables once; after that the artist, the label or an admin edits
+  them, with history and undo. `AlbumImport` reads one album from a Deezer, Bandcamp or YouTube playlist link into the
+  editor and saves nothing by itself.
 - **Artists picked out of free-text line-ups.** Goabase line-ups are whatever the organizer typed: emoji,
   flags, record labels, stage headers, URLs. `LineUpParser` keeps every line as written and adds the artist
   name only when it's confident (tested against real line-ups), so the frontend can link artists to SoundCloud.
   Genre titles ("Darkpsy/Forest"), credits ("Artwork by ...") and country tags ("[DE]") are left out.
 - **An artist index built in the background.** Goabase only has line-ups on its single-event endpoint, so
   "where does this artist play?" would mean hundreds of Goabase calls per request. Instead `ArtistIndexer`
-  reads 25 line-ups every few minutes (`APP_ARTISTS_INTERVAL`; events never read first, then the oldest reads,
+  reads 25 line-ups once an hour (`APP_ARTISTS_INTERVAL`; events never read first, then the oldest reads,
   since organizers keep adding artists; on a tie the soonest event first) and stores who plays where in PostgreSQL. The same artist written differently ("ACE VENTURA",
   "Ace Ventura") is matched by a slug (`ace-ventura`) that also serves as the page address, and the normal
   spelling is preferred over all-caps.
@@ -183,18 +190,36 @@ Requests go through the usual layers: **controller** (HTTP, validation) → **se
 | `GET` | `/api/me/follows` | ✔ | Artists you follow |
 | `PUT` / `DELETE` | `/api/me/follows/{slug}` | ✔ | Follow / unfollow an artist |
 | `GET` | `/api/me/follows/gigs` | ✔ | Upcoming events where artists you follow play |
+| `GET` / `PUT` / `DELETE` | `/api/me/label-follows` | ✔ | Labels you follow |
+| `PUT` | `/api/me/weekly-digest` | ✔ | Turn the weekly email on or off |
+| `GET` / `PUT` | `/api/me/buddy` | ✔ | Festival Buddies: whether others going to the same event see you |
+| `GET` | `/api/events/{id}/buddies` | ✔ | The visible people going to an event you're going to |
+| `GET` / `POST` | `/api/crews/mine`, `/api/crews/event/{eventId}` | ✔ | Your crews; start one for an event |
+| `GET` / `POST` | `/api/crews/{code}[/preview\|/join\|/items\|/picks...]` | ✔ | One crew: preview, join, packing list, picked sets, camp spot |
+| `GET` | `/api/events/past` | – | The archive of past events the site kept, newest first |
+| `GET` | `/api/search?q=` | – | Artists, organizers, upcoming events, labels and festivals for the site's search |
+| `GET` | `/api/map/discography` | – | Every artist's country, first year and releases, by slug |
+| `GET` | `/api/map/artist-tracks` | – | The tracks artists put on their own profiles, by artist on the map |
+| `GET` / `PUT` | `/api/artists/{slug}/discography` | – / owner | One artist's releases with their tracks; save them |
+| `POST` | `/api/artists/{slug}/albums/import` | owner | Read an album from a `link` (Deezer, Bandcamp, YouTube playlist) for the editor |
+| `GET` / `PUT` | `/api/labels/releases?label=` | owner | A label's releases with their tracks; save one |
+| `POST` | `/api/claims`, `/api/page-requests` | ✔ | "Claim this page" and "Not on the map yet?" |
+| `POST` | `/api/our-events` | ✔ | Add an event that isn't on Goabase |
+| `POST` / `DELETE` | `/api/me/push` | ✔ | Register a phone for push notifications; forget it |
 | `POST` | `/api/feedback` | – | Send feedback (`kind`, `aboutType`, `aboutRef`, `pageUrl`, `message`, `email`) |
 | `GET` | `/api/health` | – | `{ "status": "ok" }` without touching the database, for a keep-awake ping |
 | `GET` / `PATCH` | `/api/admin/feedback[/{id}]` | admin | Feedback inbox; change a message's status |
-| `GET` | `/api/admin/artists?search=` | admin | Map and line-up artists with their map genres |
-| `PUT` | `/api/admin/artists/genres` | admin | Place an artist in exactly these genres (`name`, `genres`) |
-| `POST` | `/api/admin/artists/hidden`, `/merge` | admin | Hide a word that isn't an artist; merge two spellings of one artist |
-| `GET` / `PUT` | `/api/admin/events/{id}/genres` | admin | An event's genres; set them by hand (`[]` hands back to the line-up) |
-| `PUT` / `DELETE` | `/api/admin/events/{id}/timetable` | admin | Set a timetable by hand; back to the line-up |
+| `GET` | `/api/admin/artists?search=` | editor | Map and line-up artists with their map genres |
+| `PUT` | `/api/admin/artists/genres` | editor | Place an artist in exactly these genres (`name`, `genres`) |
+| `POST` | `/api/admin/artists/hidden`, `/merge` | editor | Hide a word that isn't an artist; merge two spellings of one artist |
+| `GET` / `PUT` | `/api/admin/events/{id}/genres` | editor | An event's genres; set them by hand (`[]` hands back to the line-up) |
+| `PUT` / `DELETE` | `/api/admin/events/{id}/timetable` | editor | Set a timetable by hand; back to the line-up |
 | `GET` / `PUT` | `/api/admin/map/content/{genreId}` | editor | A genre's texts and key tracks for Admin → Galaxy; save the whole content |
 | `GET` / `PUT` | `/api/admin/users[/{username}/role]` | admin | Accounts with their pages; give the admin or editor role |
 | `PUT` | `/api/admin/page-trust` | admin | Trust a page's owner (their changes go live at once) |
 | `GET` / `POST` | `/api/admin/claims`, `/api/admin/page-requests` | admin | "Claim this page" and "Not on the map yet?" requests |
+| `POST` / `PUT` / `DELETE` | `/api/admin/map/genres[/{id}]` | admin | Add a genre to the galaxy, change it, take it off |
+| `GET` | `/api/admin/upkeep`, `/dead-tracks`, `/duplicate-artists`, `/hidden-releases` | admin | What needs looking after |
 | `GET` | `/api/admin/changes` | admin | Change history, newest first |
 | `POST` | `/api/admin/changes/{id}/undo` | admin | Undo a change |
 | `GET` | `/api/favorites/{userId}` | ✔ own | User's favorites |
@@ -248,11 +273,11 @@ GET /api/events?page=0&size=2&country=spain&timeline=THIS_WEEKEND
 ## Quick start with Docker
 
 The fastest way to run everything (database, backend and frontend) is Docker Compose. Clone both repos next
-to each other:
+to each other, in folders with these names (Compose looks for the frontend in `../psytrance-tracker`):
 
 ```bash
-git clone https://github.com/Peconjii/psytrance-tracker-backend.git
-git clone https://github.com/Peconjii/psytrance-tracker.git
+git clone https://github.com/Peconjii/mapofpsy-backend.git psytrance-tracker-backend
+git clone https://github.com/Peconjii/mapofpsy-frontend.git psytrance-tracker
 
 cd psytrance-tracker-backend
 docker compose up --build
@@ -312,11 +337,11 @@ the application log, which is enough for local development.
 | `ADMIN_USERNAMES` | Comma-separated usernames that are always admins, compared exactly (`admin,psyatlas`) |
 | `GOOGLE_CLIENT_ID` | The OAuth client id from Google Cloud Console; turns "Continue with Google" on (the frontend gets it from the API) |
 | `FIREBASE_CREDENTIALS` | The Firebase service account (its JSON, as it is or in base64); turns push notifications to the Android app on |
-| `APP_ARTISTS_INTERVAL` | How often the artist index reads a batch of 25 line-ups (default `PT3M`; `PT30M` saves free database hours) |
+| `APP_ARTISTS_INTERVAL` | How often the artist index reads a batch of 25 line-ups (default `PT1H`; more often keeps the database awake) |
 
-**YouTube aftermovies (optional).** Set `YOUTUBE_API_KEY` to a YouTube Data API v3 key (Google Cloud Console →
+**YouTube (optional).** For festival aftermovies and the videos of albums imported from a link, set `YOUTUBE_API_KEY` to a YouTube Data API v3 key (Google Cloud Console →
 *APIs & Services* → enable *YouTube Data API v3* → *Credentials* → *Create API key*). Without it, festival
-pages just have no aftermovie.
+pages just have no aftermovie, and albums can be imported only from Deezer and Bandcamp, without videos.
 
 The API starts on `http://localhost:8080`. On first start, Flyway creates the tables from the SQL migrations.
 CORS allows the frontend dev server at `http://localhost:5173`, the address in `FRONTEND_URL` and those in `EXTRA_ORIGINS`.
@@ -377,6 +402,11 @@ through MockMvc. Only Goabase is faked.
   over a newer fix), tracks without a video, wrong links refused, only admins and editors
 - `GoogleSignInIntegrationTest`: a new Google account picks a username, an account with the same confirmed email
   is linked, an unconfirmed one is never taken over
+- `DiscographyIntegrationTest`: releases filled from the files once, edited by artists and labels, undo
+- `CrewIntegrationTest`, `BuddyIntegrationTest`: who can see, join and change a crew; buddies only see each other when
+  both chose to
+- `SearchIntegrationTest`, `PastEventsIntegrationTest`, `WeeklyDigestIntegrationTest`, `PageClaimIntegrationTest` and
+  others: one class per feature
 
 ## Roadmap
 
@@ -401,6 +431,9 @@ through MockMvc. Only Goabase is faked.
 - [x] Email over Brevo's HTTP API, password reset in the background
 - [x] Sign in with Google
 - [x] The galaxy's texts and key tracks in the database, edited in the admin panel, with verified tracks and drops
+- [x] Encyclopedia: album pages with track lists, edited by artists and labels, with import from a link
+- [x] Festival Buddies and crews, the weekly email, push notifications
+- [x] New genres and an Upkeep page in the admin panel
 - [ ] Deployment to AWS
 
 ## Credits

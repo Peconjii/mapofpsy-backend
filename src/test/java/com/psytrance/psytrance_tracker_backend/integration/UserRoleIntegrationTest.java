@@ -43,6 +43,10 @@ class UserRoleIntegrationTest extends IntegrationTest {
         mockMvc.perform(get("/api/admin/our-events").header("Authorization", bearer(token))).andExpect(status().isOk());
         mockMvc.perform(get("/api/admin/reviews").header("Authorization", bearer(token))).andExpect(status().isOk());
         mockMvc.perform(get("/api/admin/dashboard").header("Authorization", bearer(token))).andExpect(status().isOk());
+        mockMvc.perform(get("/api/admin/map/content/goa").header("Authorization", bearer(token))).andExpect(status().isOk());
+        // Adding stars, labels and festivals to the map stays with the admins
+        mockMvc.perform(post("/api/admin/map/genres").header("Authorization", bearer(token))
+                .contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isForbidden());
         // Not the private parts, the requests, the history or the roles
         mockMvc.perform(get("/api/admin/feedback").header("Authorization", bearer(token))).andExpect(status().isForbidden());
         mockMvc.perform(get("/api/admin/users").header("Authorization", bearer(token))).andExpect(status().isForbidden());

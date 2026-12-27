@@ -29,7 +29,7 @@ public class SecurityConfig {
     /** The admin side an editor may use: events, artist genres, added events, reviews and the dashboard (see Admins) */
     static final String[] EDITOR_PATHS = {"/api/admin/events/**", "/api/admin/our-events/**", "/api/admin/reviews/**",
             "/api/admin/artists", "/api/admin/artists/genres", "/api/admin/artists/hidden", "/api/admin/artists/merge",
-            "/api/admin/artists/organizer", "/api/admin/dashboard", "/api/admin/waiting"};
+            "/api/admin/artists/organizer", "/api/admin/map/content/**", "/api/admin/dashboard", "/api/admin/waiting"};
 
     private final JwtFilter jwtFilter;
     private final Admins admins;
