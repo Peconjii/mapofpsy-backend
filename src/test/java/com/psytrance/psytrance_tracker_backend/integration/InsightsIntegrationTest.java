@@ -12,7 +12,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** Admin -> Insights: counts for admins only, and never who keeps what */
+/** Admin -> Insights: for admins only; names just for what the Privacy page says an admin can see */
 class InsightsIntegrationTest extends IntegrationTest {
 
     private static final String ADMIN = "feedback_admin"; // the admin of every integration test
@@ -54,5 +54,40 @@ class InsightsIntegrationTest extends IntegrationTest {
                 .andReturn().getResponse().getContentAsString();
         assertThat(body).doesNotContain("Secretville");
         jdbc.sql("delete from festival_owners where festival_id = 'boom'").update();
+    }
+
+    @Test
+    void saysWhoOnlyForWhatPrivacyAllows() throws Exception {
+        mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content("""
+                {"username": "%s", "email": "%s@example.com", "password": "%s"}
+                """.formatted(ADMIN, ADMIN, PASSWORD)));
+        String admin = login(ADMIN, PASSWORD);
+        String username = uniqueUsername();
+        register(username, PASSWORD);
+        String token = login(username, PASSWORD);
+        jdbc.sql("insert into attendances (user_id, event_id, event_name, created_at) select id, 77, 'Moon Party', now() from app_user where username = :u").param("u", username).update();
+        jdbc.sql("insert into favorites (user_id, event_id, event_name) select id, '78', 'Sun Party' from app_user where username = :u").param("u", username).update();
+        jdbc.sql("insert into artist_follows (user_id, artist_slug, artist_name, created_at) select id, 'astrix', 'Astrix', now() from app_user where username = :u").param("u", username).update();
+        jdbc.sql("insert into label_follows (user_id, label_name, created_at) select id, 'Iboga Records', now() from app_user where username = :u").param("u", username).update();
+
+        String[][] lists = {{"going", "Moon Party"}, {"eventFavorites", "Sun Party"}, {"artistFollows", "Astrix"}, {"labelFollows", "Iboga Records"}};
+        for (String[] list : lists) {
+            mockMvc.perform(get("/api/admin/insights/" + list[0])).andExpect(status().isUnauthorized());
+            mockMvc.perform(get("/api/admin/insights/" + list[0]).header("Authorization", bearer(token))).andExpect(status().isForbidden());
+            mockMvc.perform(get("/api/admin/insights/" + list[0]).header("Authorization", bearer(admin))).andExpect(status().isOk())
+                    .andExpect(jsonPath("$[0].username").value(username)).andExpect(jsonPath("$[0].name").value(list[1]));
+        }
+        for (String secret : new String[]{"visits", "albumFavorites", "albumLists", "gigAreas", "crews"}) {
+            mockMvc.perform(get("/api/admin/insights/" + secret).header("Authorization", bearer(admin))).andExpect(status().isNotFound());
+        }
+
+        // Buddies: only while they are visible
+        mockMvc.perform(get("/api/admin/insights/buddies").header("Authorization", bearer(token))).andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/admin/insights/buddies").header("Authorization", bearer(admin)))
+                .andExpect(jsonPath("$[?(@.username == '" + username + "')]").isEmpty());
+        jdbc.sql("update app_user set buddy_visible = true, country = 'RS' where username = :u").param("u", username).update();
+        mockMvc.perform(get("/api/admin/insights/buddies").header("Authorization", bearer(admin)))
+                .andExpect(jsonPath("$[?(@.username == '" + username + "')].country").value("RS"));
+        jdbc.sql("update app_user set buddy_visible = false where username = :u").param("u", username).update();
     }
 }

@@ -2,13 +2,16 @@ package com.psytrance.psytrance_tracker_backend.service.site;
 
 import com.psytrance.psytrance_tracker_backend.service.map.MapFestivals;
 import com.psytrance.psytrance_tracker_backend.service.map.MapLabels;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.sql.Date;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -17,13 +20,22 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Admin -> Insights: what people use on the site, and which pages have someone behind them. What an account keeps is
- * private (see the Privacy page), so this gives counts only: never who kept what, and never the town of "Gigs near you".
+ * Admin -> Insights: what people use on the site, and which pages have someone behind them. Names only for
+ * what the Privacy page says an admin can see ({@link #who}). Albums, "I was there", crews and "Gigs near you" are
+ * promised to be private there, so those are counts only: never add them to {@link #WHO}.
  */
 @Service
 public class SiteInsights {
 
     private static final int TOP = 10;
+    private static final int NEWEST = 1000;
+
+    // What an admin can see by name; every query gives username, key, name, at (null where the site keeps no date)
+    private static final Map<String, String> WHO = Map.of(
+            "going", "select u.username, cast(a.event_id as varchar) as key, a.event_name as name, a.created_at as at from attendances a join app_user u on u.id = a.user_id order by a.id desc",
+            "eventFavorites", "select u.username, f.event_id as key, f.event_name as name, cast(null as timestamp with time zone) as at from favorites f join app_user u on u.id = f.user_id order by f.id desc",
+            "artistFollows", "select u.username, f.artist_slug as key, f.artist_name as name, f.created_at as at from artist_follows f join app_user u on u.id = f.user_id order by f.id desc",
+            "labelFollows", "select u.username, f.label_name as key, f.label_name as name, f.created_at as at from label_follows f join app_user u on u.id = f.user_id order by f.id desc");
 
     private final JdbcClient jdbc;
     private final MapLabels mapLabels;
@@ -43,6 +55,14 @@ public class SiteInsights {
 
     /** key: an artist's slug (albums and artists) or a festival's id */
     public record Top(String key, String name, long count) {
+    }
+
+    /** key: an event's id, an artist's slug or a label's name */
+    public record Kept(String username, String key, String name, Instant at) {
+    }
+
+    /** Someone who turned Festival Buddies on, with what they wrote for the others */
+    public record Buddy(String username, String country, String note, String instagram) {
     }
 
     /** empty: owned, but the owner wrote nothing yet */
@@ -74,6 +94,22 @@ public class SiteInsights {
                         pages("LABEL", mapLabels.names().size(), "label_owners", empty),
                         pages("FESTIVAL", mapFestivals.all().size(), "festival_owners", empty)),
                 empty, artistsWithoutOwner(), festivalsWithoutOwner());
+    }
+
+    /** Who keeps what, the newest first: going, eventFavorites, artistFollows or labelFollows; anything else is not found */
+    public List<Kept> who(String what) {
+        String sql = WHO.get(what);
+        if (sql == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "There is no such list");
+        }
+        return jdbc.sql(sql + " limit " + NEWEST).query((rs, row) -> new Kept(rs.getString("username"), rs.getString("key"),
+                rs.getString("name"), rs.getTimestamp("at") == null ? null : rs.getTimestamp("at").toInstant())).list();
+    }
+
+    /** Only the people visible now: turning Festival Buddies off hides them here too */
+    public List<Buddy> buddies() {
+        return jdbc.sql("select username, country, buddy_note as note, instagram from app_user where buddy_visible order by username")
+                .query(Buddy.class).list();
     }
 
     private List<Usage> usage() {
