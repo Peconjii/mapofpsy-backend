@@ -1,6 +1,7 @@
 package com.psytrance.psytrance_tracker_backend.service.pages;
 
 import com.psytrance.psytrance_tracker_backend.model.OurEvent;
+import com.psytrance.psytrance_tracker_backend.service.map.MapFestivals;
 import com.psytrance.psytrance_tracker_backend.service.site.Stats.Count;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -10,11 +11,13 @@ import org.springframework.web.server.ResponseStatusException;
 import java.sql.Date;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Locale;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 /**
  * Numbers for a festival of the map. The map has no editions, so they come from what the site keeps: the events whose
@@ -25,10 +28,12 @@ import java.util.stream.Collectors;
 public class FestivalStats {
 
     private final JdbcClient jdbc;
+    private final MapFestivals mapFestivals;
     private final Clock clock;
 
-    public FestivalStats(JdbcClient jdbc, Clock clock) {
+    public FestivalStats(JdbcClient jdbc, MapFestivals mapFestivals, Clock clock) {
         this.jdbc = jdbc;
+        this.mapFestivals = mapFestivals;
         this.clock = clock;
     }
 
@@ -55,21 +60,28 @@ public class FestivalStats {
                 .replaceAll("\\s+", " ").strip().toLowerCase(Locale.ROOT);
     }
 
-    public Numbers festival(String match) {
-        return festival(match, null);
+    /** Any of these as whole words, so "boom" finds "Boom Festival 2026" but not "Boomshankar" */
+    public static Pattern wordPattern(List<String> terms) {
+        return Pattern.compile("(?iu)(^|[^\\p{L}\\p{N}])(" + terms.stream().map(term -> Pattern.quote(term.toLowerCase(Locale.ROOT)))
+                .collect(Collectors.joining("|")) + ")($|[^\\p{L}\\p{N}])");
     }
 
     /**
      * The events named like the festival ({@code match}), plus the ones set as its editions by hand and minus the ones
-     * set as not its editions, when {@code festivalId} is given.
+     * set as not its editions, when {@code festivalId} is given. A festival with its own words in the map file goes by those.
      */
     public Numbers festival(String match, String festivalId) {
         String term = match == null ? "" : match.strip().toLowerCase(Locale.ROOT);
         if (term.length() < 3 || term.length() > 60) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The festival name to look for is 3 to 60 letters");
         }
-        // The name as a whole word, so "boom" finds "Boom Festival 2026" but not "Boomshankar"
-        Pattern word = Pattern.compile("(?iu)(^|[^\\p{L}\\p{N}])" + Pattern.quote(term) + "($|[^\\p{L}\\p{N}])");
+        List<String> own = mapFestivals.matchTerms(festivalId);
+        List<String> terms = own.isEmpty() ? List.of(term) : own;
+        Pattern word = wordPattern(terms);
+        Map<String, Object> likes = new HashMap<>();
+        for (int i = 0; i < terms.size(); i++) {
+            likes.put("like" + i, "%" + terms.get(i).toLowerCase(Locale.ROOT) + "%");
+        }
         LocalDate today = LocalDate.now(clock);
         Map<Long, Boolean> byHand = festivalId == null ? Map.of() : jdbc.sql("""
                         select event_id, edition from festival_editions where festival_id = :festival
@@ -83,13 +95,13 @@ public class FestivalStats {
                                (select count(*) from attendances a where a.event_id = s.event_id) as going,
                                (select count(*) from favorites f where f.event_id = cast(s.event_id as varchar)) as saved
                         from event_summaries s
-                        where (lower(s.name) like :like or s.event_id in (:linked))
+                        where (%s or s.event_id in (:linked))
                           and s.event_id not in (select event_id from hidden_events)
                           and s.event_id not in (select %d + id from our_events where status <> '%s')
                         order by s.date_start desc nulls last
                         limit 60
-                        """.formatted(OurEvent.ID_BASE, OurEvent.APPROVED))
-                .param("like", "%" + term + "%")
+                        """.formatted(anyLike("s.name", terms.size()), OurEvent.ID_BASE, OurEvent.APPROVED))
+                .params(likes)
                 // -1 keeps "in ()" valid when nothing is linked
                 .param("linked", linked.isEmpty() ? List.of(-1L) : linked)
                 .query((rs, row) -> {
@@ -117,21 +129,26 @@ public class FestivalStats {
                 """, ids);
         List<Count> reported = jdbc.sql("""
                         select cast(year as varchar) as k, count(distinct artist_slug) as n from artist_festivals
-                        where lower(name) like :like and year is not null group by year order by year
-                        """)
-                .param("like", "%" + term + "%")
+                        where %s and year is not null group by year order by year
+                        """.formatted(anyLike("name", terms.size())))
+                .params(likes)
                 .query((rs, row) -> new Count(rs.getString("k"), rs.getLong("n")))
                 .list();
         List<Reported> reportedBy = jdbc.sql("""
                         select f.artist_slug, coalesce(a.name, f.artist_slug) as name, max(f.year) as year
                         from artist_festivals f left join artists a on a.slug = f.artist_slug
-                        where lower(f.name) like :like
+                        where %s
                         group by f.artist_slug, a.name order by max(f.year) desc nulls last, name limit 60
-                        """)
-                .param("like", "%" + term + "%")
+                        """.formatted(anyLike("f.name", terms.size())))
+                .params(likes)
                 .query((rs, row) -> new Reported(rs.getString("artist_slug"), rs.getString("name"), (Integer) rs.getObject("year")))
                 .list();
         return new Numbers(term, editions, byGenre, topArtists, reported, reportedBy);
+    }
+
+    // "(lower(name) like :like0 or lower(name) like :like1)"
+    private static String anyLike(String column, int terms) {
+        return IntStream.range(0, terms).mapToObj(i -> "lower(" + column + ") like :like" + i).collect(Collectors.joining(" or ", "(", ")"));
     }
 
     private List<Count> counts(String sql, List<Long> ids) {

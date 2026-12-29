@@ -8,7 +8,6 @@ import org.springframework.stereotype.Component;
 import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
 
@@ -43,9 +42,10 @@ public class FestivalStations {
     public Map<Long, String> stationsOf(List<EventDto> events) {
         Map<String, Pattern> byName = new HashMap<>();
         mapFestivals.all().forEach((id, name) -> {
-            String term = FestivalStats.matchOf(name);
-            if (term.length() >= 3) {
-                byName.put(id, Pattern.compile("(?iu)(^|[^\\p{L}\\p{N}])" + Pattern.quote(term.toLowerCase(Locale.ROOT)) + "($|[^\\p{L}\\p{N}])"));
+            List<String> own = mapFestivals.matchTerms(id);
+            List<String> terms = own.isEmpty() ? List.of(FestivalStats.matchOf(name)) : own;
+            if (terms.stream().allMatch(term -> term.length() >= 3)) {
+                byName.put(id, FestivalStats.wordPattern(terms));
             }
         });
         // Set by hand: event -> (festival -> is it an edition)

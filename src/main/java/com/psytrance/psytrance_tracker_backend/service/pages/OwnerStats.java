@@ -136,7 +136,7 @@ public class OwnerStats {
         String name = mapFestivals.name(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No festival called " + id));
         requireOwner(festivalPages.canEdit(id, username), username);
-        List<Long> ids = festivalStats.festival(FestivalStats.matchOf(name)).editions().stream()
+        List<Long> ids = festivalStats.festival(FestivalStats.matchOf(name), id).editions().stream()
                 .map(FestivalStats.Edition::eventId).toList();
         List<EventNumbers> editions = ids.isEmpty() ? List.of()
                 : events(LINE_UP_REACH, "s.event_id in (:ids)", Map.of("ids", ids));
