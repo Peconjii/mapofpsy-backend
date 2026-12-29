@@ -27,6 +27,7 @@ public class MapFestivals {
     private final Map<String, String> idByAlias;
     // What an edition's name says, where the festival's own name is too common a word ("Into the Jungle" isn't Jungle Festival)
     private final Map<String, List<String>> matchById;
+    private final Map<String, String> websiteById;
 
     public MapFestivals(JsonMapper jsonMapper) {
         try (InputStream in = new ClassPathResource(RESOURCE).getInputStream()) {
@@ -40,6 +41,8 @@ public class MapFestivals {
                 }
             }
             this.idByAlias = Map.copyOf(aliases);
+            this.websiteById = festivals.stream().filter(f -> f.website() != null)
+                    .collect(Collectors.toUnmodifiableMap(Festival::id, Festival::website));
             this.matchById = festivals.stream().filter(f -> f.match() != null && !f.match().isEmpty())
                     .collect(Collectors.toUnmodifiableMap(Festival::id, Festival::match));
         } catch (IOException e) {
@@ -73,6 +76,11 @@ public class MapFestivals {
         return id == null ? List.of() : matchById.getOrDefault(id, List.of());
     }
 
+    /** The official websites the map file has: id -> address */
+    public Map<String, String> websites() {
+        return websiteById;
+    }
+
     /** Every festival of the map, the added ones too: id -> name */
     public Map<String, String> all() {
         Map<String, String> all = new HashMap<>(nameById);
@@ -92,6 +100,6 @@ public class MapFestivals {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    record Festival(String id, String name, List<String> aliases, List<String> match) {
+    record Festival(String id, String name, List<String> aliases, List<String> match, String website) {
     }
 }

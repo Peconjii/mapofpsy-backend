@@ -174,12 +174,13 @@ class LabelFestivalOwnerIntegrationTest extends IntegrationTest {
 
         mockMvc.perform(put("/api/festivals/profile").param("id", FESTIVAL).header("Authorization", bearer(ownerToken))
                         .contentType(MediaType.APPLICATION_JSON).content("""
-                                {"ticketUrl": "https://tickets.example/psyfi", "organizerSlug": "%s"}
+                                {"ticketUrl": "https://tickets.example/psyfi", "galleryUrl": "https://photos.example/psyfi", "organizerSlug": "%s"}
                                 """.formatted(organizer)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.organizer.slug").value(organizer));
         mockMvc.perform(get("/api/festivals/page").param("id", FESTIVAL))
-                .andExpect(jsonPath("$.profile.ticketUrl").value("https://tickets.example/psyfi"));
+                .andExpect(jsonPath("$.profile.ticketUrl").value("https://tickets.example/psyfi"))
+                .andExpect(jsonPath("$.profile.galleryUrl").value("https://photos.example/psyfi"));
         mockMvc.perform(get("/api/me/festivals").header("Authorization", bearer(ownerToken)))
                 .andExpect(jsonPath("$[0].id").value(FESTIVAL));
 

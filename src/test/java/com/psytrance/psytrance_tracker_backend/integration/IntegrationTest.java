@@ -37,7 +37,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "app.limits.register-per-hour=100000" // every test registers from the same address
 })
 @AutoConfigureMockMvc
-abstract class IntegrationTest {
+public abstract class IntegrationTest {
 
     // One database for all test classes. Started manually instead of with @Container, because
     // Spring reuses the application context between test classes and it must keep the same database.

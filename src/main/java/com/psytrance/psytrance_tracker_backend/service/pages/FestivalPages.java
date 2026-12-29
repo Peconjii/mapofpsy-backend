@@ -20,7 +20,7 @@ import java.util.Optional;
 import static com.psytrance.psytrance_tracker_backend.util.Texts.blankToNull;
 
 /**
- * Festivals of the map as pages their owners write: their own words, links (site, tickets, Instagram) and the
+ * Festivals of the map as pages their owners write: their own words, links (site, tickets, Instagram, gallery) and the
  * organizer who runs the festival, so the festival's page leads to the organizer's. An admin links the owner.
  */
 @Service
@@ -43,7 +43,8 @@ public class FestivalPages {
         this.pageTrust = pageTrust;
     }
 
-    public record Profile(String description, String logoUrl, String websiteUrl, String ticketUrl, String instagramUrl, String organizerSlug) {
+    public record Profile(String description, String logoUrl, String websiteUrl, String ticketUrl, String instagramUrl,
+                          String galleryUrl, String organizerSlug) {
     }
 
     /** The organizer who runs the festival, for a link to their page */
@@ -80,16 +81,18 @@ public class FestivalPages {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "No organizer page called " + profile.organizerSlug());
         }
         jdbc.sql("""
-                        insert into festival_profiles (festival_id, description, logo_url, website_url, ticket_url, instagram_url, organizer_slug, updated_at)
-                        values (:id, :description, :logo, :website, :tickets, :instagram, :organizer, :now)
+                        insert into festival_profiles (festival_id, description, logo_url, website_url, ticket_url, instagram_url,
+                          gallery_url, organizer_slug, updated_at)
+                        values (:id, :description, :logo, :website, :tickets, :instagram, :gallery, :organizer, :now)
                         on conflict (festival_id) do update set description = excluded.description, logo_url = excluded.logo_url,
                           website_url = excluded.website_url, ticket_url = excluded.ticket_url,
-                          instagram_url = excluded.instagram_url, organizer_slug = excluded.organizer_slug,
+                          instagram_url = excluded.instagram_url, gallery_url = excluded.gallery_url, organizer_slug = excluded.organizer_slug,
                           updated_at = excluded.updated_at
                         """)
                 .param("id", id).param("description", blankToNull(profile.description())).param("logo", blankToNull(profile.logoUrl()))
                 .param("website", blankToNull(profile.websiteUrl())).param("tickets", blankToNull(profile.ticketUrl()))
-                .param("instagram", blankToNull(profile.instagramUrl())).param("organizer", organizerSlug)
+                .param("instagram", blankToNull(profile.instagramUrl()))
+                .param("gallery", blankToNull(profile.galleryUrl())).param("organizer", organizerSlug)
                 .param("now", Timestamp.from(clock.instant())).update();
         log(username, AdminChange.FESTIVAL_PROFILE, name, "", "page written");
         return page(id);
@@ -144,10 +147,11 @@ public class FestivalPages {
 
     private Optional<Profile> profile(String id) {
         return jdbc.sql("""
-                        select description, logo_url, website_url, ticket_url, instagram_url, organizer_slug from festival_profiles
+                        select description, logo_url, website_url, ticket_url, instagram_url, gallery_url, organizer_slug from festival_profiles
                         where festival_id = :id
                         """).param("id", id)
-                .query((rs, row) -> new Profile(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5), rs.getString(6)))
+                .query((rs, row) -> new Profile(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4),
+                        rs.getString(5), rs.getString(6), rs.getString(7)))
                 .optional();
     }
 

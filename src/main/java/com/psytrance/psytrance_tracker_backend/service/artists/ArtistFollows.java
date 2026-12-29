@@ -1,6 +1,7 @@
 package com.psytrance.psytrance_tracker_backend.service.artists;
 
 import com.psytrance.psytrance_tracker_backend.service.events.EventService;
+import com.psytrance.psytrance_tracker_backend.service.account.GigAreas;
 import com.psytrance.psytrance_tracker_backend.service.map.MapLabels;
 import com.psytrance.psytrance_tracker_backend.service.mail.ReminderMailer;
 
@@ -62,13 +63,14 @@ public class ArtistFollows {
     private final UserRepository userRepository;
     private final EventService eventService;
     private final ReminderMailer mailer;
+    private final GigAreas gigAreas;
     private final Clock clock;
 
     public ArtistFollows(ArtistFollowRepository followRepository, FollowNoticeRepository noticeRepository,
                          LabelFollowRepository labelFollowRepository, MapLabels mapLabels,
                          ArtistRepository artistRepository, ArtistAliasRepository aliasRepository,
                          ArtistEventRepository artistEventRepository, UserRepository userRepository,
-                         EventService eventService, ReminderMailer mailer, Clock clock) {
+                         EventService eventService, ReminderMailer mailer, GigAreas gigAreas, Clock clock) {
         this.followRepository = followRepository;
         this.noticeRepository = noticeRepository;
         this.labelFollowRepository = labelFollowRepository;
@@ -79,6 +81,7 @@ public class ArtistFollows {
         this.userRepository = userRepository;
         this.eventService = eventService;
         this.mailer = mailer;
+        this.gigAreas = gigAreas;
         this.clock = clock;
     }
 
@@ -209,6 +212,7 @@ public class ArtistFollows {
             users.putIfAbsent(follow.getUser().getId(), follow.getUser());
             labelsByUser.computeIfAbsent(follow.getUser().getId(), id -> new ArrayList<>()).add(follow);
         }
+        Map<Long, GigAreas.Area> areas = gigAreas.all();
         Instant now = clock.instant();
         int emailsSent = 0;
         for (User user : users.values()) {
@@ -219,12 +223,21 @@ public class ArtistFollows {
             Set<Long> known = knownByUser.getOrDefault(user.getId(), Set.of());
             Map<Long, List<String>> artistsByEvent = artistsByEvent(followed(followsByUser.getOrDefault(user.getId(), List.of()),
                     labelsByUser.getOrDefault(user.getId(), List.of())), eventsBySlug);
+            GigAreas.Area area = areas.get(user.getId());
             List<ReminderMailer.Gig> gigs = new ArrayList<>();
+            List<FollowNotice> tooFar = new ArrayList<>();
             artistsByEvent.forEach((eventId, artists) -> {
-                if (upcoming.containsKey(eventId) && !known.contains(eventId)) {
+                if (!upcoming.containsKey(eventId) || known.contains(eventId)) {
+                    return;
+                }
+                if (area == null || area.covers(upcoming.get(eventId))) {
                     gigs.add(new ReminderMailer.Gig(upcoming.get(eventId), artists));
+                } else {
+                    tooFar.add(new FollowNotice(user.getId(), eventId, now));
                 }
             });
+            // Far gigs count as known, so taking the area off later doesn't send all of them at once
+            noticeRepository.saveAll(tooFar);
             if (gigs.isEmpty()) {
                 continue;
             }

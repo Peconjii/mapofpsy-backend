@@ -57,6 +57,7 @@ public class LabelFestivalController {
             @Size(max = 300) @Pattern(regexp = Links.HTTPS_OR_BLANK, message = Links.HTTPS_MESSAGE) String websiteUrl,
             @Size(max = 300) @Pattern(regexp = Links.HTTPS_OR_BLANK, message = Links.HTTPS_MESSAGE) String ticketUrl,
             @Size(max = 300) @Pattern(regexp = Links.HTTPS_OR_BLANK, message = Links.HTTPS_MESSAGE) String instagramUrl,
+            @Size(max = 300) @Pattern(regexp = Links.HTTPS_OR_BLANK, message = Links.HTTPS_MESSAGE) String galleryUrl,
             @Size(max = 100) String organizerSlug) {
     }
 
@@ -107,7 +108,7 @@ public class LabelFestivalController {
     public FestivalPages.Page festivalProfile(@RequestParam String id, @Valid @RequestBody FestivalProfileRequest request,
                                               Authentication authentication) {
         return festivalPages.saveProfile(id, new FestivalPages.Profile(request.description(), request.logoUrl(), request.websiteUrl(),
-                request.ticketUrl(), request.instagramUrl(), request.organizerSlug()), usernameOrNull(authentication));
+                request.ticketUrl(), request.instagramUrl(), request.galleryUrl(), request.organizerSlug()), usernameOrNull(authentication));
     }
 
     @GetMapping("/api/festivals/owner-stats")

@@ -2,6 +2,7 @@ package com.psytrance.psytrance_tracker_backend.controller;
 
 import com.psytrance.psytrance_tracker_backend.config.Admins;
 import com.psytrance.psytrance_tracker_backend.service.artists.ArtistDiscography;
+import com.psytrance.psytrance_tracker_backend.service.site.LinkCheck;
 import com.psytrance.psytrance_tracker_backend.service.site.Upkeep;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -19,11 +20,13 @@ public class AdminUpkeepController {
     private final Upkeep upkeep;
     private final Admins admins;
     private final ArtistDiscography discography;
+    private final LinkCheck linkCheck;
 
-    public AdminUpkeepController(Upkeep upkeep, Admins admins, ArtistDiscography discography) {
+    public AdminUpkeepController(Upkeep upkeep, Admins admins, ArtistDiscography discography, LinkCheck linkCheck) {
         this.upkeep = upkeep;
         this.admins = admins;
         this.discography = discography;
+        this.linkCheck = linkCheck;
     }
 
     /** The last daily check; {@code null} body until the first one ran */
@@ -38,6 +41,20 @@ public class AdminUpkeepController {
     public Upkeep.DeadTracks checkNow(Authentication authentication) {
         admins.requireAdmin(authentication);
         return upkeep.checkTracks();
+    }
+
+    /** The last check of links to other sites; {@code null} body until an admin ran one since the server started */
+    @GetMapping("/links")
+    public LinkCheck.Result links(Authentication authentication) {
+        admins.requireAdmin(authentication);
+        return linkCheck.last();
+    }
+
+    /** Opens every link now (a minute or two) */
+    @PostMapping("/links")
+    public LinkCheck.Result checkLinks(Authentication authentication) {
+        admins.requireAdmin(authentication);
+        return linkCheck.check();
     }
 
     @GetMapping("/duplicate-artists")

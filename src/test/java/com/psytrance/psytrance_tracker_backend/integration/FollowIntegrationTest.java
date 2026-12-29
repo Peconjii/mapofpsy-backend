@@ -8,7 +8,11 @@ import com.psytrance.psytrance_tracker_backend.service.artists.ArtistFollows;
 import com.psytrance.psytrance_tracker_backend.service.artists.ArtistService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.http.MediaType;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -24,6 +28,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** Following an artist: the list, the gigs for the gold ships, and the new-gig emails. */
+@ExtendWith(OutputCaptureExtension.class)
 class FollowIntegrationTest extends IntegrationTest {
 
     private static final AtomicLong NEXT_EVENT_ID = new AtomicLong(950_000);
@@ -100,6 +105,28 @@ class FollowIntegrationTest extends IntegrationTest {
         artistFollows.sendNewGigEmails();
         artistFollows.sendNewGigEmails();
         assertThat(noticedEvents(userId)).containsExactlyInAnyOrder(firstGig, secondGig);
+    }
+
+    @Test
+    void farGigsAreNotEmailedOnceATownIsPicked(CapturedOutput output) throws Exception {
+        String near = uniqueUsername();
+        String far = uniqueUsername();
+        // The gigs are in Idanha-a-Nova: 200 km from Lisbon, 2500 km from Novi Sad
+        String[][] people = {{near, "Lisbon", "38.72", "-9.14"}, {far, "Novi Sad", "45.25", "19.85"}};
+        for (String[] p : people) {
+            register(p[0], PASSWORD);
+            String token = login(p[0], PASSWORD);
+            mockMvc.perform(get("/api/me/gig-area").header("Authorization", bearer(token))).andExpect(status().isNoContent());
+            mockMvc.perform(put("/api/me/gig-area").header("Authorization", bearer(token)).contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"place\": \"%s\", \"lat\": %s, \"lon\": %s, \"radiusKm\": 300}".formatted(p[1], p[2], p[3])))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.place").value(p[1]));
+            mockMvc.perform(put("/api/me/follows/{slug}", artistSlug).header("Authorization", bearer(token))).andExpect(status().isOk());
+        }
+        artistService.saveLineUp(secondGig, List.of(artistName), Instant.now());
+        artistFollows.sendNewGigEmails();
+        assertThat(output.getOut()).contains("new gigs for user '" + near + "'").doesNotContain("new gigs for user '" + far + "'");
+        // The far one counts as known, so it isn't sent later either
+        assertThat(noticedEvents(userRepository.findByUsername(far).orElseThrow().getId())).contains(secondGig);
     }
 
     @Test
